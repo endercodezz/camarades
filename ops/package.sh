@@ -6,7 +6,9 @@ repository=$1
 out=$2
 case "$repository" in */*) ;; *) echo "usage: package.sh OWNER/REPO OUTDIR" >&2; exit 2 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
-stage=$(mktemp -d)
+stage="$root/.tmp/package"
+rm -rf "$stage"
+mkdir -p "$stage"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$out"
 sed "s|__REPOSITORY__|$repository|" "$root/deploy/install.sh" >"$stage/install.sh"

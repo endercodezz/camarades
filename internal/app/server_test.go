@@ -441,6 +441,12 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 204)
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 404)
 	chat(404)
+	var rejected, again struct{ ID int }
+	_ = json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("rejected", "reused", true), 201)), &rejected)
+	call("POST", fmt.Sprintf("/admin/providers/%d/reject", rejected.ID), "admin", "", 204)
+	_ = json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("again", "reused", true), 201)), &again)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", rejected.ID), member, "", 204)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", again.ID), member, "", 204)
 	for i := range maxProviderOffers {
 		call("POST", "/me/providers", member, offer(fmt.Sprintf("extra-%d", i), fmt.Sprintf("extra-%d", i), true), 201)
 	}

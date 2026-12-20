@@ -15,6 +15,7 @@ ALTER TABLE chatgpt_accounts
 CREATE INDEX providers_owner ON providers(owner);
 CREATE INDEX chatgpt_owner ON chatgpt_accounts(owner);
 -- Routes use only enabled, approved resources whose owner is still active.
+-- SELECT * expands now: recreate both views when a later migration adds columns.
 CREATE VIEW live_providers AS
  SELECT p.* FROM providers p WHERE p.enabled AND p.status='approved'
  AND (p.owner IS NULL OR EXISTS(SELECT 1 FROM accounts o WHERE o.id=p.owner AND o.enabled));

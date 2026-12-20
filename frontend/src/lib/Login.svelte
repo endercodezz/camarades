@@ -93,7 +93,7 @@
     {#if notice}<p role="status">
         {notice === "password"
           ? t("Password changed. Sign in again.")
-          : t("Your session ended after inactivity. Sign in again.")}
+          : t("Your session ended. Sign in again.")}
       </p>{/if}
     <fieldset disabled={busy} oninput={() => (error = "")}>
       <label>

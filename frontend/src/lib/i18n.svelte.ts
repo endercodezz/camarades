@@ -33,8 +33,8 @@ const ru = {
   Withdraw: "Отозвать",
   "Confirm the sharing terms": "Подтвердите условия передачи доступа",
   "Offer limit reached": "Достигнут лимит предложений",
-  "Your session ended after inactivity. Sign in again.":
-    "Сеанс завершён из-за бездействия. Войдите снова.",
+  "Your session ended. Sign in again.":
+    "Сеанс завершён: истёк срок или доступ изменился. Войдите снова.",
   "Enable two-factor authentication": "Включите двухфакторную аутентификацию",
   "Administrators sign in with a password and an authenticator code. The panel opens after you enable two-factor authentication.":
     "Администраторы входят по паролю и коду из приложения-аутентификатора. Панель откроется после включения двухфакторной аутентификации.",

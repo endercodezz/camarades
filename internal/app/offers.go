@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Members may offer their own provider keys and ChatGPT accounts. An offer
@@ -185,7 +186,17 @@ func (g *gateway) decide(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	tag, err := g.db.Exec(ctx, "UPDATE "+table+" SET status=$1 WHERE id=$2 AND status='pending'", status, id)
+	var tag pgconn.CommandTag
+	err = g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
+		var err error
+		tag, err = tx.Exec(ctx, "UPDATE "+table+" SET status=$1 WHERE id=$2 AND status='pending'", status, id)
+		if err != nil || table != "providers" || status != "rejected" || tag.RowsAffected() == 0 {
+			return err
+		}
+		// Free the model names so the member can offer them again.
+		_, err = tx.Exec(ctx, "DELETE FROM models WHERE provider=$1", id)
+		return err
+	})
 	if err != nil {
 		dbError(w, err)
 		return

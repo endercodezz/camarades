@@ -103,7 +103,10 @@ fetch "$version"
 umask 077
 touch "$DIR/.env"
 [ "$action" = update ] || set_env DOMAIN "$domain"
-set_env CAMARADES_IMAGE "${CAMARADES_IMAGE:-ghcr.io/$(printf '%s' "$REPOSITORY" | tr 'A-Z' 'a-z')}"
+# Keep an image the operator chose in .env unless one is given explicitly.
+if [ -n "${CAMARADES_IMAGE:-}" ] || ! grep -q '^CAMARADES_IMAGE=' "$DIR/.env"; then
+	set_env CAMARADES_IMAGE "${CAMARADES_IMAGE:-ghcr.io/$(printf '%s' "$REPOSITORY" | tr 'A-Z' 'a-z')}"
+fi
 set_env CAMARADES_VERSION "$version"
 set_env UPDATE_REPOSITORY "$REPOSITORY"
 domain=$(sed -n 's/^DOMAIN=//p' "$DIR/.env")

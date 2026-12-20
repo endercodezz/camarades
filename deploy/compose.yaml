@@ -8,9 +8,13 @@ x-logs: &logs
     max-file: "3"
 networks:
   default:
+    # IPv6 lets Docker forward IPv6 clients without its userland proxy, which
+    # would otherwise replace every client address with the bridge gateway.
+    enable_ipv6: true
     ipam:
       config:
         - subnet: "${CAMARADES_SUBNET:-172.30.47.0/24}"
+        - subnet: "${CAMARADES_SUBNET6:-fd4c:616d:6172::/64}"
 services:
   init:
     logging: *logs
@@ -70,6 +74,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 40s
+    networks:
+      default:
+        ipv4_address: "${CAMARADES_GATEWAY_IP:-172.30.47.20}"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -85,7 +92,8 @@ services:
         condition: service_healthy
     environment:
       DOMAIN: "${DOMAIN:?set DOMAIN}"
-      UPSTREAM: "gateway:8080"
+      # A fixed IPv4 upstream keeps Caddy's peer address equal to TRUSTED_PROXY.
+      UPSTREAM: "${CAMARADES_GATEWAY_IP:-172.30.47.20}:8080"
     ports:
       - "80:80"
       - "443:443"

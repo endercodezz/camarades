@@ -77,7 +77,9 @@ func TestHashQueue(t *testing.T) {
 	go func() { time.Sleep(100 * time.Millisecond); <-pool.slots }()
 	done := make(chan []byte)
 	go func() { done <- hashWith(t.Context(), pool, httptest.NewRecorder(), "password", make([]byte, 16)) }()
-	time.Sleep(20 * time.Millisecond)
+	for pool.waiting.Load() != 1 {
+		time.Sleep(time.Millisecond)
+	}
 	// The queue holds one waiter, so the next caller is refused at once.
 	w := httptest.NewRecorder()
 	if hashWith(t.Context(), pool, w, "password", make([]byte, 16)) != nil || w.Code != 429 {

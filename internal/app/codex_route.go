@@ -195,7 +195,9 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			return g.pass(r.Context(), w, resp)
 		}
 		if reply.chat && reply.Stream {
-			return g.streamChat(r.Context(), w, resp.Body, reply)
+			return g.streamChat(r.Context(), w, func(emit func([]byte) error) error {
+				return codex.ChatStream(resp.Body, reply.model, reply.Usage, emit)
+			})
 		}
 		if reply.Stream {
 			resp.Header.Set("Content-Type", "text/event-stream")
@@ -233,8 +235,8 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 // The client went away; nothing more can be sent.
 var gone = errors.New("client disconnected")
 
-// streamChat re-encodes Codex events as Chat Completions chunks, flushing each.
-func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, body io.Reader, reply codexReply) int {
+// streamChat sends the chunks a converter produces, flushing each one.
+func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, convert func(emit func([]byte) error) error) int {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(200)
@@ -245,7 +247,7 @@ func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, body io
 		}
 		return nil
 	}
-	err := codex.ChatStream(body, reply.model, reply.Usage, write)
+	err := convert(write)
 	if err == nil {
 		return 200
 	}

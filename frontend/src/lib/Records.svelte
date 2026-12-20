@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { confirmAction } from "./Confirmation.svelte";
   import type { Snapshot } from "./api";
   import { t } from "./i18n.svelte";
   let {
@@ -52,26 +53,36 @@
       </tr>
     </thead>
     <tbody>
-      {#each rows as row}
+      {#each rows as row (kind + row.id)}
         <tr>
-          <td>{row.id}</td><td>{row.name}</td>
-          <td>
+          <td data-label="ID"><code>{row.id}</code></td><td
+            data-label={t("Name")}
+          >
+            {row.name}
+          </td>
+          <td data-label={t("Team")}>
             {"team" in row
               ? data.teams.find((x) => x.id === row.team)?.name
               : "—"}
           </td>
           <td>
-            {"enabled" in row
-              ? row.enabled
-                ? t("Enabled")
-                : t("Disabled")
-              : row.used + " / " + row.daily}
+            {#if "enabled" in row}
+              <span class={["status", { enabled: row.enabled }]}>
+                {row.enabled ? t("Enabled") : t("Disabled")}
+              </span>
+            {:else}
+              {row.used} / {row.daily}
+            {/if}
           </td>
           <td>
             {#if "enabled" in row}
               <button
-                onclick={() => {
-                  if (confirm(action(row.enabled) + " · " + target(row)))
+                onclick={async () => {
+                  if (
+                    await confirmAction(
+                      action(row.enabled) + " · " + target(row),
+                    )
+                  )
                     save(kind + "/" + row.id, "PATCH", {
                       enabled: !row.enabled,
                     });
@@ -81,8 +92,12 @@
               </button>
               {#if kind === "models" || kind === "providers"}
                 <button
-                  onclick={() => {
-                    if (confirm(t("Remove permanently") + " · " + target(row)))
+                  onclick={async () => {
+                    if (
+                      await confirmAction(
+                        t("Remove permanently") + " · " + target(row),
+                      )
+                    )
                       save(kind + "/" + row.id, "DELETE");
                   }}
                 >
@@ -92,13 +107,13 @@
             {:else}
               <form
                 class="inline"
-                onsubmit={(e) => {
+                onsubmit={async (e) => {
                   e.preventDefault();
                   const daily = Number(
                     new FormData(e.currentTarget).get("daily"),
                   );
                   if (
-                    confirm(
+                    await confirmAction(
                       t("Requests per day") +
                         " → " +
                         daily +

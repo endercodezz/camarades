@@ -1,6 +1,10 @@
 <script lang="ts">
+  import { confirmAction } from "./Confirmation.svelte";
   import type { Snapshot } from "./api";
   import { t } from "./i18n.svelte";
+  import Meter from "./Meter.svelte";
+  import { addedRows } from "./motion";
+  const highlight = addedRows();
   let {
     data,
     save,
@@ -18,6 +22,7 @@
 <h2>{t("Teams")}</h2>
 {#each data.teams as g (g.id)}
   <form
+    {@attach highlight}
     class="day"
     onsubmit={(e) => {
       e.preventDefault();
@@ -26,7 +31,7 @@
       });
     }}
   >
-    <b>{g.name}</b><progress max={g.daily} value={g.used}></progress>
+    <b>{g.name}</b><Meter label={g.name} max={g.daily} value={g.used} />
     <span>{g.used} /</span><input
       required
       type="number"
@@ -52,6 +57,7 @@
       required
       bind:value={daily}
     />
+    <span class="hint">{t("Set a positive daily request limit")}</span>
   </label>
   <button>{t("Add team")}</button>
 </form>
@@ -89,22 +95,32 @@
     <thead>
       <tr>
         <th>{t("Username")}</th><th>{t("Team")}</th><th>{t("Role")}</th><th>
+          {t("Status")}
+        </th><th>
           {t("Actions")}
         </th>
       </tr>
     </thead>
     <tbody>
-      {#each data.accounts as a}
-        <tr>
-          <td>{a.name}</td><td>
+      {#each data.accounts as a (a.id)}
+        <tr {@attach highlight}>
+          <td>{a.name}</td><td data-label={t("Team")}>
             {data.teams.find((g) => g.id === a.team)?.name}
-          </td><td>{a.role === "user" ? t("User") : t("Administrator")}</td>
+          </td><td data-label={t("Role")}>
+            {a.role === "user" ? t("User") : t("Administrator")}
+          </td>
+          <td>
+            <span class={["status", { enabled: a.enabled }]}>
+              {a.enabled ? t("Enabled") : t("Disabled")}
+            </span>
+          </td>
           <td>
             <button
-              onclick={() =>
-                confirm(
+              onclick={async () =>
+                (await confirmAction(
                   (a.enabled ? t("Disable") : t("Enable")) + " " + a.name + "?",
-                ) && save("accounts/" + a.id, "PATCH", { enabled: !a.enabled })}
+                )) &&
+                save("accounts/" + a.id, "PATCH", { enabled: !a.enabled })}
             >
               {a.enabled ? t("Disable") : t("Enable")}
             </button>

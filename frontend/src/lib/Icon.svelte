@@ -14,7 +14,27 @@
   stroke-linejoin="round"
   aria-hidden="true"
 >
-  {#if name === "records"}
+  {#if name === "desktop"}
+    <rect x="2" y="4" width="20" height="13" rx="2" /><path
+      d="M12 17v4M8 21h8"
+    />
+  {:else if name === "copy"}
+    <rect x="8" y="8" width="13" height="13" rx="2" /><path
+      d="M15 5V3H3v12h2"
+    />
+  {:else if name === "check"}
+    <path d="m4 12 5 5L20 6" />
+  {:else if name === "team"}
+    <circle cx="9" cy="8" r="3.5" /><path
+      d="M2 20v-1a7 5 0 0 1 14 0v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5q4 1 4 5"
+    />
+  {:else if name === "bolt"}
+    <path d="M14 2 4 14h7l-1 8 10-12h-7z" />
+  {:else if name === "arrow"}
+    <path d="M4 12h16m-7-7 7 7-7 7" />
+  {:else if name === "down"}
+    <path d="M12 4v16m-7-7 7 7 7-7" />
+  {:else if name === "records"}
     <ellipse cx="12" cy="5" rx="8" ry="3" /><path
       d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"
     />
@@ -36,6 +56,8 @@
     <path d="M4 7h16m-10 4v5m4-5v5M9 7l1-3h4l1 3m3 0-1 13H7L6 7"></path>
   {:else if name === "power"}
     <path d="M12 3v9"></path><path d="M7.1 5.7a8 8 0 1 0 9.8 0"></path>
+  {:else if name === "login"}
+    <path d="M14 5h5v14h-5m-4-3 4-4-4-4m4 4H4" />
   {:else if name === "logout"}
     <path d="M10 5H5v14h5m4-3 4-4-4-4m4 4H9"></path>
   {:else if name === "refresh"}

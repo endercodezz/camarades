@@ -9,6 +9,7 @@ export type Model = Item &
   };
 export type Quota = { used: number; daily: number };
 export type Entry = {
+  id: string;
   name: string;
   member: number;
   model: string;
@@ -49,12 +50,23 @@ export type Snapshot = {
   logs: Entry[];
 };
 
+export class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export async function request<T>(
   token: string,
   path = "state",
   method = "GET",
   body?: object,
+  signal?: AbortSignal,
 ): Promise<T> {
+  const timeout = AbortSignal.timeout(15000);
   const response = await fetch(path.startsWith("/") ? path : "/admin/" + path, {
     method,
     headers: {
@@ -63,9 +75,13 @@ export async function request<T>(
     },
     body: JSON.stringify(body),
     redirect: "error",
-    signal: AbortSignal.timeout(15000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   const data = response.status === 204 ? undefined : await response.json();
-  if (!response.ok) throw new Error(data?.error?.message ?? "Request failed");
+  if (!response.ok)
+    throw new RequestError(
+      response.status,
+      data?.error?.message ?? "Request failed",
+    );
   return data;
 }

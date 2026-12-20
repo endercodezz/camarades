@@ -1,15 +1,20 @@
 <script lang="ts">
+  import { confirmAction } from "./Confirmation.svelte";
   import { onDestroy } from "svelte";
+  import { addedRows, appear } from "./motion";
+  const highlight = addedRows();
   import { t, message } from "./i18n.svelte";
   import { formatDateTime } from "./format";
   import type { Snapshot } from "./api";
 
   let {
     token,
+    active,
     accounts,
     save,
   }: {
     token: string;
+    active: boolean;
     accounts: Snapshot["chatgpt"];
     save: (path?: string, method?: string) => Promise<boolean>;
   } = $props();
@@ -25,6 +30,9 @@
     url = "";
   }
   onDestroy(cancel);
+  $effect(() => {
+    if (!active && pending) cancel();
+  });
 
   async function connect(path: string, file?: File) {
     if (pending) return;
@@ -138,7 +146,7 @@
       }}
     />
   </form>
-  {#if code}
+  {#if code && active}
     <div class="setup">
       <a href={url} target="_blank" rel="noopener noreferrer">
         {t("Open OpenAI and enter the device code")}
@@ -147,7 +155,7 @@
       <p>{t("Keep this page open. Never share your code.")}</p>
     </div>
   {:else if pending}<p role="status">{t("Contacting Codex…")}</p>{/if}
-  {#if error}<p role="alert">{message(error)}</p>{/if}
+  {#if error}<p role="alert" in:appear>{message(error)}</p>{/if}
   {#if accounts.length}
     <div class="scroll">
       <table>
@@ -160,7 +168,7 @@
         </thead>
         <tbody>
           {#each accounts as account (account.id)}
-            <tr>
+            <tr {@attach highlight}>
               <td>{account.name}</td><td>
                 {#if account.limits?.primary || account.limits?.secondary}
                   {#each [account.limits.primary, account.limits.secondary] as win}
@@ -173,7 +181,9 @@
                       </div>{/if}
                   {/each}
                 {:else}{t("Limits unavailable")}{/if}
-              </td><td>{formatDateTime(account.checked)}</td>
+              </td><td data-label={t("Last checked")}>
+                {formatDateTime(account.checked)}
+              </td>
               <td>
                 <div class="actions">
                   <button
@@ -184,8 +194,12 @@
                   </button>
                   <button
                     disabled={!!pending}
-                    onclick={() => {
-                      if (confirm(t("Remove") + " " + account.name + "?"))
+                    onclick={async () => {
+                      if (
+                        await confirmAction(
+                          t("Remove") + " " + account.name + "?",
+                        )
+                      )
                         save("chatgpt/" + account.id, "DELETE");
                     }}
                   >

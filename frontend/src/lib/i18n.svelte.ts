@@ -1,4 +1,17 @@
 const ru = {
+  "Private API gateway": "Приватный API-шлюз",
+  Limits: "Лимиты",
+  Access: "Доступ",
+  "gateway for the team": "шлюз для команды",
+  roles: "роли",
+  "daily limits": "суточных лимита",
+  "daily reset · UTC": "сброс лимитов · UTC",
+  "The smallest remaining limit applies.":
+    "Действует наименьший остаток из трёх.",
+  "requests today": "запросов сегодня",
+  "team requests left": "осталось у команды",
+  "Confirm action": "Подтвердите действие",
+  Confirm: "Подтвердить",
   "Add user": "Добавить пользователя",
   "Save this password now. It appears once.":
     "Сохраните пароль сейчас. Он показывается только один раз.",
@@ -46,7 +59,43 @@ const ru = {
     "Не удалось подключиться к Codex. Проверьте установку CLI и вход по коду устройства.",
   "Cannot open credentials": "Не удалось расшифровать данные аккаунта",
   "Invalid ID": "Неверный ID",
+  "Back to home": "На главную",
+  "One gateway for all": "Один шлюз для всех моделей",
+  "your team’s AI models": "вашей команды",
+  "Your administrator connects AI providers and sets limits. Each team member gets a personal API key to use the models.":
+    "Администратор подключает провайдеров ИИ и задаёт лимиты. Каждый участник команды получает персональный API-ключ для доступа к моделям.",
+  "Sign in to the dashboard": "Войти в панель",
+  "How it works": "Как это работает",
+  "Requests left today": "Остаток на сегодня",
+  Demo: "Демо",
+  "API key": "API-ключ",
+  "Up to {count} requests to this model right now":
+    "Сейчас доступно до {count} запросов к этой модели",
+  "The administrator adds the provider’s API address and key to Camarades.":
+    "Администратор указывает в Camarades адрес API провайдера и ключ доступа.",
+  "Share a model": "Откройте доступ к модели",
+  "The administrator chooses a model for the team and sets daily request limits.":
+    "Администратор выбирает модель для команды и задаёт суточные лимиты запросов.",
+  "Send a request": "Отправьте запрос",
+  "Use the gateway address and your personal key in your usual API client.":
+    "Укажите адрес шлюза и персональный ключ в привычном API-клиенте.",
+  "These limits apply inside Camarades. Providers may have separate limits.":
+    "Эти лимиты действуют внутри Camarades. У провайдеров могут быть свои ограничения.",
+  "How do I get access?": "Как получить доступ?",
+  "Ask your team administrator for an account and a personal API key.":
+    "Обратитесь к администратору команды за учётной записью и персональным API-ключом.",
   Refresh: "Обновить",
+  "Saving…": "Сохранение…",
+  Saved: "Сохранено",
+  Updated: "Обновлено",
+  "Saved. Refresh to see the latest data.":
+    "Сохранено. Обновите данные, чтобы увидеть изменения.",
+  Copy: "Копировать",
+  "Copying…": "Копирование…",
+  Copied: "Скопировано",
+  "Copy failed": "Не удалось скопировать",
+  "Password ready": "Пароль готов",
+  "Key ready": "Ключ готов",
   Teams: "Команды",
   Team: "Команда",
   Username: "Логин",

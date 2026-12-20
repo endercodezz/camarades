@@ -121,6 +121,11 @@ func TestGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", "/admin/state", k.Key, "", 401)
+	for _, token := range []string{session.Token, k.Key} {
+		call("POST", "/admin/models", token, `{"name":"unauthorized","provider":1}`, 401)
+		call("PATCH", "/admin/models/1", token, `{"enabled":false}`, 401)
+		call("DELETE", "/admin/models/1", token, "", 401)
+	}
 	for _, body := range []string{call("GET", "/v1/models", k.Key, "", 200), call("GET", "/me", session.Token, "", 200)} {
 		if strings.Contains(body, "isolated") || !strings.Contains(body, "demo") || strings.Contains(body, k.Key) {
 			t.Fatal("team data leaked")
@@ -170,16 +175,42 @@ func TestGateway(t *testing.T) {
 		}
 		call("POST", "/v1/chat/completions", other.Key, `{"model":"demo"}`, 429)
 	}
-	var manager struct{ Token string }
-	if json.Unmarshal([]byte(call("POST", "/auth/login", "", `{"name":"dev4","password":"test-only-example"}`, 200)), &manager) != nil {
-		t.Fatal("login failed")
+	login := func(name, password string) string {
+		t.Helper()
+		var result struct{ Token string }
+		body := fmt.Sprintf(`{"name":%q,"password":%q}`, name, password)
+		if json.Unmarshal([]byte(call("POST", "/auth/login", "", body, 200)), &result) != nil || result.Token == "" {
+			t.Fatal("login failed")
+		}
+		return result.Token
 	}
-	summary := call("GET", "/admin/state", manager.Token, "", 200)
+	const change = `{"currentPassword":"test-only-example","newPassword":"new-test-password"}`
+	for _, token := range []string{"", "admin", k.Key} {
+		call("POST", "/auth/password", token, change, 401)
+	}
+	unrelated := login("dev3", "test-only-example")
+	for _, tc := range []struct{ name, path string }{{"dev2", "/me"}, {"dev4", "/admin/state"}} {
+		first, second := login(tc.name, "test-only-example"), login(tc.name, "test-only-example")
+		call("POST", "/auth/password", first, `{"account":3,"currentPassword":"test-only-example","newPassword":"new-test-password"}`, 400)
+		call("POST", "/auth/password", first, `{"currentPassword":"wrong","newPassword":"new-test-password"}`, 401)
+		for _, invalid := range []string{"short", "test-only-example", strings.Repeat("a", 1025)} {
+			call("POST", "/auth/password", first, fmt.Sprintf(`{"currentPassword":"test-only-example","newPassword":%q}`, invalid), 400)
+		}
+		call("GET", tc.path, second, "", 200)
+		call("POST", "/auth/password", first, change, 204)
+		call("GET", tc.path, first, "", 401)
+		call("GET", tc.path, second, "", 401)
+		call("GET", "/me", unrelated, "", 200)
+		call("POST", "/auth/login", "", fmt.Sprintf(`{"name":%q,"password":"test-only-example"}`, tc.name), 401)
+		call("GET", tc.path, login(tc.name, "new-test-password"), "", 200)
+	}
+	manager := login("dev4", "new-test-password")
+	summary := call("GET", "/admin/state", manager, "", 200)
 	if strings.Contains(summary, "test-only-example") {
 		t.Fatal("password returned")
 	}
 	call("PATCH", "/admin/accounts/4", "admin", `{"password":"replacement-example"}`, 204)
-	call("GET", "/admin/state", manager.Token, "", 401)
+	call("GET", "/admin/state", manager, "", 401)
 	call("PATCH", "/admin/accounts/1", "admin", `{"enabled":false}`, 204)
 	call("GET", "/v1/models", k.Key, "", 401)
 	call("PATCH", "/admin/keys/1", "admin", `{"enabled":false}`, 204)

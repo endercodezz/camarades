@@ -4,6 +4,16 @@ const ru = {
   Team: "Команда",
   Username: "Логин",
   Password: "Пароль",
+  "Change my password": "Сменить свой пароль",
+  "Current password": "Текущий пароль",
+  "New password (12+ characters)": "Новый пароль (от 12 символов)",
+  "You’ll be signed out on all devices.":
+    "После смены пароля вы выйдете из аккаунта на всех устройствах.",
+  "Password changed. Sign in again.": "Пароль изменён. Войдите снова.",
+  "Sign in again": "Войдите снова",
+  "Incorrect current password": "Неверный текущий пароль",
+  "Choose a different password (12+ characters, up to 1024 bytes)":
+    "Выберите другой пароль (от 12 символов, до 1024 байт)",
   "Password (12+ characters)": "Пароль (от 12 символов)",
   "Create account": "Создать аккаунт",
   "Add team": "Добавить команду",

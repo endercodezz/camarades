@@ -33,11 +33,13 @@
     issued = $state(""),
     busy = $state(false);
   let data = $state<Snapshot>();
+  let passwordChanged = $state(false);
   let username = $state(""),
     password = $state(""),
     adminMode = $state(false),
     member = $state<Member>();
   async function login() {
+    passwordChanged = false;
     busy = true;
     error = "";
     try {
@@ -110,6 +112,28 @@
       busy = false;
     }
   }
+  async function changePassword(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    busy = true;
+    error = "";
+    try {
+      await request(token, "/auth/password", "POST", {
+        currentPassword: form.get("currentPassword"),
+        newPassword: form.get("newPassword"),
+      });
+      token = "";
+      logout();
+      passwordChanged = true;
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Network";
+    } finally {
+      busy = false;
+    }
+  }
   function logout() {
     if (token.startsWith("cm-session-"))
       void request(token, "/auth/logout", "POST").catch(() => {});
@@ -122,6 +146,33 @@
     navigate(0);
   }
 </script>
+
+{#snippet passwordForm()}
+  <details>
+    <summary>{t("Change my password")}</summary>
+    <p>{t("You’ll be signed out on all devices.")}</p>
+    <form class="inline" onsubmit={changePassword}>
+      <label>
+        {t("Current password")}<input
+          type="password"
+          name="currentPassword"
+          autocomplete="current-password"
+          required
+        />
+      </label>
+      <label>
+        {t("New password (12+ characters)")}<input
+          type="password"
+          name="newPassword"
+          autocomplete="new-password"
+          minlength="12"
+          required
+        />
+      </label>
+      <button class="primary" disabled={busy}>{t("Change my password")}</button>
+    </form>
+  </details>
+{/snippet}
 
 {#snippet brand()}
   <div class="brand">
@@ -167,11 +218,16 @@
         {@render themeButton()}<button
           aria-label={t("Refresh")}
           onclick={refreshMember}
+          disabled={busy}
         >
           <Icon name="refresh" size={16} />
-        </button><button onclick={logout}>{t("Sign out")}</button>
+        </button><button disabled={busy} onclick={logout}>
+          {t("Sign out")}
+        </button>
       </div>
     </header>
+    {#if error}<p role="alert">{message(error)}</p>{/if}
+    {@render passwordForm()}
     <MemberPage info={member} />
   </main>
 {:else if !data}
@@ -187,6 +243,9 @@
         <div class="actions">{@render themeButton()}</div>
       </div>
       <h1>{t("Gateway sign-in")}</h1>
+      {#if passwordChanged}<p role="status">
+          {t("Password changed. Sign in again.")}
+        </p>{/if}
       {#if adminMode}
         <label>
           {t("Admin token")}<input
@@ -371,6 +430,7 @@
           <h2>{t("Last 100 requests")}</h2>
           <Logs entries={data.logs} />
         {:else}
+          {#if !adminMode}{@render passwordForm()}{/if}
           <Teams {save} {data} />
           <h2>{t("Client base URL")}</h2>
           <code>{endpoint}</code>

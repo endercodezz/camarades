@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -27,8 +29,12 @@ func passwordHash(w http.ResponseWriter, password string, salt []byte) []byte {
 	return argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
 }
 
+func validPassword(password string) bool {
+	return len(password) <= 1024 && utf8.RuneCountInString(password) >= 12
+}
+
 func (g *gateway) createAccount(w http.ResponseWriter, r *http.Request, v input) {
-	if utf8.RuneCountInString(v.Password) < 12 || len(v.Password) > 1024 || (v.Role != "admin" && v.Role != "user") {
+	if !validPassword(v.Password) || (v.Role != "admin" && v.Role != "user") {
 		fail(w, 400, "Check role and password length")
 		return
 	}
@@ -70,8 +76,7 @@ func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil || subtle.ConstantTimeCompare(hash, want) != 1 {
 		if err == nil {
-			_, _ = g.db.Exec(ctx, `UPDATE accounts SET failures=(failures+1)%5,
- blocked_until=CASE WHEN failures>=4 THEN now()+interval '5 minutes' ELSE blocked_until END WHERE id=$1`, id)
+			g.recordFailure(ctx, id, want)
 		}
 		fail(w, 401, "Invalid login or password")
 		return
@@ -91,6 +96,81 @@ func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, 200, map[string]string{"role": role, "token": token})
+}
+
+func (g *gateway) recordFailure(ctx context.Context, id int, want []byte) {
+	_, _ = g.db.Exec(ctx, `UPDATE accounts SET failures=(failures+1)%5,
+ blocked_until=CASE WHEN failures>=4 THEN now()+interval '5 minutes' ELSE blocked_until END
+ WHERE id=$1 AND password_hash=$2`, id, want)
+}
+
+func (g *gateway) changePassword(w http.ResponseWriter, r *http.Request) {
+	token := sessionToken(r)
+	if token == "" {
+		fail(w, 401, "Sign in again")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+	var v struct{ CurrentPassword, NewPassword string }
+	if !decodeJSON(w, r, &v) {
+		return
+	}
+	if !validPassword(v.NewPassword) || v.NewPassword == v.CurrentPassword {
+		fail(w, 400, "Choose a different password (12+ characters, up to 1024 bytes)")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	var id int
+	var salt, want []byte
+	err := g.db.QueryRow(ctx, `SELECT a.id,a.salt,a.password_hash FROM accounts a JOIN sessions s ON s.account=a.id
+ WHERE s.digest=$1 AND s.expires>now() AND a.enabled AND (a.blocked_until IS NULL OR a.blocked_until<=now())`, digest(token)).Scan(&id, &salt, &want)
+	if errors.Is(err, pgx.ErrNoRows) {
+		fail(w, 401, "Sign in again")
+		return
+	}
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	current := passwordHash(w, v.CurrentPassword, salt)
+	if current == nil {
+		return
+	}
+	if subtle.ConstantTimeCompare(current, want) != 1 {
+		g.recordFailure(ctx, id, want)
+		fail(w, 401, "Incorrect current password")
+		return
+	}
+	var fresh [16]byte
+	rand.Read(fresh[:])
+	hash := passwordHash(w, v.NewPassword, fresh[:])
+	if hash == nil {
+		return
+	}
+	err = g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE accounts SET salt=$2,password_hash=$3,failures=0,blocked_until=NULL
+ WHERE id=$1 AND enabled AND password_hash=$4 AND (blocked_until IS NULL OR blocked_until<=now())
+ AND EXISTS (SELECT 1 FROM sessions WHERE account=$1 AND digest=$5 AND expires>now())`, id, fresh[:], hash, want, digest(token))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return pgx.ErrNoRows
+		}
+		// A separate statement also sees sessions committed by a login we waited for.
+		_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE account=$1", id)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		fail(w, 401, "Sign in again")
+		return
+	}
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	w.WriteHeader(204)
 }
 
 func sessionToken(r *http.Request) string {
@@ -122,7 +202,7 @@ func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
 
 func (g *gateway) editAccount(w http.ResponseWriter, r *http.Request, id int, v input) {
 	if v.Password != "" {
-		if utf8.RuneCountInString(v.Password) < 12 || len(v.Password) > 1024 {
+		if !validPassword(v.Password) {
 			fail(w, 400, "Check role and password length")
 			return
 		}

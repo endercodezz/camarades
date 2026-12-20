@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"camarades/internal/anthropic"
 	"camarades/internal/codex"
 	"context"
 	"encoding/json"
@@ -91,7 +92,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	var sealed []byte
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4)) AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream)
+	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol='anthropic' AND $5)) AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
@@ -119,12 +120,23 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayCodex(w, r, base, body, reply) })
 		return
 	}
+	// Anthropic models also answer Chat Completions clients through translation.
+	translate := protocol == "anthropic" && path == "/chat/completions"
+	target := path
+	var opts anthropic.Options
+	if translate {
+		if body, opts, err = anthropic.ChatRequest(payload); err != nil {
+			fail(w, 400, "Invalid request")
+			return
+		}
+		target = "/messages"
+	}
 	token, err := g.vault.Open(nil, nil, sealed, []byte(protocol+" "+base))
 	if err != nil {
 		fail(w, 503, "Provider credentials unavailable")
 		return
 	}
-	req, err := http.NewRequestWithContext(r.Context(), "POST", base+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(r.Context(), "POST", base+target, bytes.NewReader(body))
 	if err != nil {
 		fail(w, 500, "Invalid provider URL")
 		return
@@ -143,7 +155,49 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	} else {
 		req.Header.Set("Authorization", "Bearer "+string(token))
 	}
+	if translate {
+		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayAnthropicChat(w, req, opts, model) })
+		return
+	}
 	g.account(ctx, cancel, w, id, model, path, func() int { return g.relay(w, req) })
+}
+
+// relayAnthropicChat returns a Messages API answer in the Chat Completions shape.
+func (g *gateway) relayAnthropicChat(w http.ResponseWriter, req *http.Request, opts anthropic.Options, model string) int {
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return failExchange(w, req.Context(), err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return g.pass(req.Context(), w, resp)
+	}
+	if opts.Stream {
+		return g.streamChat(req.Context(), w, func(emit func([]byte) error) error {
+			return anthropic.ChatStream(resp.Body, model, opts.Usage, emit)
+		})
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err == nil {
+		data, err = anthropic.ChatResult(data, model)
+	}
+	if err != nil {
+		return failExchange(w, req.Context(), err)
+	}
+	send(w, 200, json.RawMessage(data))
+	return 200
+}
+
+// failExchange reports a failed provider call; a departed client gets nothing.
+func failExchange(w http.ResponseWriter, ctx context.Context, err error) int {
+	status := exchangeStatus(ctx, err)
+	switch status {
+	case http.StatusGatewayTimeout:
+		fail(w, status, "Provider timed out")
+	case http.StatusBadGateway:
+		fail(w, status, "Provider unavailable")
+	}
+	return status
 }
 
 func quotaRetryAfter(now time.Time) string {
@@ -187,14 +241,7 @@ func exchangeStatus(ctx context.Context, err error) int {
 func (g *gateway) relay(w http.ResponseWriter, req *http.Request) int {
 	resp, err := g.client.Do(req)
 	if err != nil {
-		status := exchangeStatus(req.Context(), err)
-		switch status {
-		case http.StatusGatewayTimeout:
-			fail(w, status, "Provider timed out")
-		case http.StatusBadGateway:
-			fail(w, status, "Provider unavailable")
-		}
-		return status
+		return failExchange(w, req.Context(), err)
 	}
 	defer resp.Body.Close()
 	return g.pass(req.Context(), w, resp)

@@ -8,6 +8,7 @@ import (
 	"crypto/cipher"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,17 +21,25 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 	ctx := context.Background()
 	var seen []string
 	mode := map[string]int{}
+	var last string
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		raw, _ := io.ReadAll(r.Body)
+		last = string(raw)
 		seen = append(seen, token)
 		if r.URL.Path != "/responses" || r.Header.Get("ChatGPT-Account-Id") != "workspace" || r.Header.Get("Cookie") != "" {
 			t.Error("unexpected upstream request")
+		}
+		if mode[token] == 299 {
+			fmt.Fprintf(w, "data: {\"type\":\"response.created\",\"response\":{}}\n\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"rate_limit_exceeded\",\"resets_at\":%d}}}\n\n", time.Now().Add(time.Hour).Unix())
+			return
 		}
 		if status := mode[token]; status != 0 {
 			w.WriteHeader(status)
 			fmt.Fprintf(w, `{"error":{"type":"usage_limit_reached","resets_at":%d}}`, time.Now().Add(time.Hour).Unix())
 			return
 		}
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n")
 		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"done\",\"output\":[]}}\n\n")
 	}))
 	defer up.Close()
@@ -67,7 +76,7 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 		t.Fatal("no key")
 	}
 	call("POST", "/admin/models", "admin", fmt.Sprintf(`{"name":"chat","provider":%d}`, provider), 201)
-	call("POST", "/v1/chat/completions", key.Key, `{"model":"chat","input":"hi"}`, 404)
+	call("POST", "/v1/chat/completions", key.Key, `{"model":"chat","input":"hi"}`, 400)
 	if list := call("GET", "/v1/models", key.Key, "", 200); !strings.Contains(list, `"responses"`) || !strings.Contains(list, `"chat/completions"`) {
 		t.Fatal("missing model endpoints: ", list)
 	}
@@ -90,10 +99,30 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 	if w := ask(200, true, "one"); w.Header().Get("Content-Type") != "text/event-stream" || !strings.HasPrefix(w.Body.String(), "data: ") {
 		t.Fatal("stream not relayed")
 	}
+	chat := func(stream bool) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(fmt.Sprintf(`{"model":"chat","stream":%t,"stream_options":{"include_usage":true},"messages":[{"role":"system","content":"rules"},{"role":"user","content":"hi"}]}`, stream)))
+		r.Header.Set("Authorization", "Bearer "+key.Key)
+		w := httptest.NewRecorder()
+		g.forward(w, r)
+		if w.Code != 200 || !strings.Contains(last, `"instructions":"rules"`) || strings.Contains(last, `"messages"`) {
+			t.Fatalf("chat failed %d: %s; upstream %s", w.Code, w.Body.String(), last)
+		}
+		return w.Body.String()
+	}
+	if body := chat(true); !strings.Contains(body, `"object":"chat.completion.chunk"`) || !strings.Contains(body, `"content":"hi"`) || !strings.HasSuffix(body, "data: [DONE]\n\n") {
+		t.Fatal("chat stream: ", body)
+	}
+	if body := chat(false); !strings.Contains(body, `"object":"chat.completion"`) || !strings.Contains(body, `"content":"hi"`) {
+		t.Fatal("chat result: ", body)
+	}
 	mode["one"] = 500
 	ask(500, true, "one")
-	mode["one"] = 429
-	ask(200, true, "one", "two")
+	// A limit reported inside the stream must switch accounts without a visible error.
+	mode["one"] = 299
+	if w := ask(200, true, "one", "two"); strings.Contains(w.Body.String(), "failed") || !strings.Contains(w.Body.String(), "hi") {
+		t.Fatal("stream failure leaked: ", w.Body.String())
+	}
 	ask(200, true, "two")
 	state := call("GET", "/admin/state", "admin", "", 200)
 	var snapshot struct {
@@ -115,7 +144,7 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 		t.Fatal("missing Retry-After")
 	}
 	var used int
-	if err := db.QueryRow(ctx, "SELECT used FROM models WHERE name='chat'").Scan(&used); err != nil || used != 7 {
+	if err := db.QueryRow(ctx, "SELECT used FROM models WHERE name='chat'").Scan(&used); err != nil || used != 9 {
 		t.Fatal("each request must cost one unit: ", used, err)
 	}
 	for _, id := range ids {

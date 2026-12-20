@@ -81,6 +81,7 @@ func Collect(r io.Reader) ([]byte, error) {
 	in := bufio.NewScanner(io.LimitReader(r, maxResponse))
 	in.Buffer(nil, maxResponse)
 	var items []json.RawMessage
+	var text strings.Builder
 	for in.Scan() {
 		data, ok := bytes.CutPrefix(in.Bytes(), []byte("data:"))
 		if !ok {
@@ -95,6 +96,10 @@ func Collect(r io.Reader) ([]byte, error) {
 			continue
 		}
 		switch event.Type {
+		case "response.output_text.delta":
+			var delta struct{ Delta string }
+			_ = json.Unmarshal(data, &delta)
+			text.WriteString(delta.Delta)
 		case "response.output_item.done":
 			items = append(items, event.Item)
 		case "response.completed", "response.incomplete", "response.failed":
@@ -104,6 +109,11 @@ func Collect(r io.Reader) ([]byte, error) {
 			// The final event may omit items that were already streamed.
 			var output []json.RawMessage
 			_ = json.Unmarshal(event.Response["output"], &output)
+			if len(items) == 0 && text.Len() > 0 {
+				// Some streams carry text only as deltas.
+				item, _ := json.Marshal(map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]string{"type": "output_text", "text": text.String()}}})
+				items = append(items, item)
+			}
 			if len(output) == 0 && len(items) > 0 {
 				event.Response["output"], _ = json.Marshal(items)
 			}
@@ -135,4 +145,59 @@ func Blocked(body []byte, retryAfter time.Duration, now time.Time) time.Time {
 		until = limit
 	}
 	return until
+}
+
+// Peek reads the start of an event stream until the first event that is not
+// bookkeeping. It returns a reader that replays the whole stream, including
+// what was read ahead, and the error object when the stream failed before
+// producing anything.
+func Peek(r io.Reader) (stream io.Reader, failure []byte, err error) {
+	in := bufio.NewReader(r)
+	var buf bytes.Buffer
+	replay := func() io.Reader { return io.MultiReader(&buf, in) }
+	for buf.Len() < 1<<20 {
+		line, err := in.ReadBytes('\n')
+		buf.Write(line)
+		if data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:")); ok {
+			var event struct {
+				Type     string
+				Error    json.RawMessage
+				Code     string
+				Message  string
+				Response struct{ Error json.RawMessage }
+			}
+			if json.Unmarshal(data, &event) == nil && event.Type != "response.created" && event.Type != "response.in_progress" {
+				switch event.Type {
+				case "response.failed":
+					failure, _ = json.Marshal(map[string]json.RawMessage{"error": event.Response.Error})
+				case "error":
+					failure = event.Error
+					if len(failure) == 0 {
+						failure, _ = json.Marshal(map[string]string{"code": event.Code, "message": event.Message})
+					}
+					failure, _ = json.Marshal(map[string]json.RawMessage{"error": failure})
+				}
+				return replay(), failure, nil
+			}
+		}
+		if err == io.EOF {
+			return replay(), nil, nil
+		}
+		if err != nil {
+			return replay(), nil, err
+		}
+	}
+	return replay(), nil, nil
+}
+
+// LimitReached tells whether a failure means this account is out of quota.
+func LimitReached(failure []byte) bool {
+	var e struct {
+		Error struct{ Code, Type string }
+	}
+	if json.Unmarshal(failure, &e) != nil {
+		return false
+	}
+	kind := strings.ToLower(e.Error.Code + " " + e.Error.Type)
+	return strings.Contains(kind, "rate_limit") || strings.Contains(kind, "usage_limit") || strings.Contains(kind, "quota")
 }

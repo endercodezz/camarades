@@ -68,6 +68,9 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 	}
 	call("POST", "/admin/models", "admin", fmt.Sprintf(`{"name":"chat","provider":%d}`, provider), 201)
 	call("POST", "/v1/chat/completions", key.Key, `{"model":"chat","input":"hi"}`, 404)
+	if list := call("GET", "/v1/models", key.Key, "", 200); !strings.Contains(list, `"responses"`) || !strings.Contains(list, `"chat/completions"`) {
+		t.Fatal("missing model endpoints: ", list)
+	}
 	ask := func(status int, stream bool, tokens ...string) *httptest.ResponseRecorder {
 		t.Helper()
 		seen = nil

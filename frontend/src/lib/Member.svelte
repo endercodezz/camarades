@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import type { Member } from "./api";
   import { t } from "./i18n.svelte";
+  import Chat from "./Chat.svelte";
   import Profile from "./Profile.svelte";
   import Quotas from "./Quotas.svelte";
   import Icon from "./Icon.svelte";
@@ -38,6 +39,10 @@
       {/each}
     </div>
     <Quotas team={info.team} models={info.models} keys={info.keys} />
+    <section id="chat" class="box">
+      <h2>{t("Test chat")}</h2>
+      <Chat key="" />
+    </section>
     <section id="security">
       <h2>{t("Settings")}</h2>
       {@render security()}

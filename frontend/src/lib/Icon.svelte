@@ -38,6 +38,8 @@
     <ellipse cx="12" cy="5" rx="8" ry="3" /><path
       d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"
     />
+  {:else if name === "chat"}
+    <path d="M4 5h16v11H11l-5 4v-4H4z" />
   {:else if name === "key"}
     <circle cx="8" cy="15" r="4"></circle><path d="m11 12 8-8m-2 2 2 2m-5 1 2 2"
     ></path>

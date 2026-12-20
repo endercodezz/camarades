@@ -11,6 +11,7 @@
   import Icon from "./lib/Icon.svelte";
   import Home from "./lib/Home.svelte";
   import Login from "./lib/Login.svelte";
+  import Chat from "./lib/Chat.svelte";
   import ChatGPT from "./lib/ChatGPT.svelte";
   import Factor from "./lib/Factor.svelte";
   import Records from "./lib/Records.svelte";
@@ -31,7 +32,9 @@
     t("Logs"),
     t("Settings"),
     t("Data"),
+    t("Test chat"),
   ]);
+  let chatKey = $state("");
   let page = $state<number>(0);
   let token = $state(""),
     error = $state(""),
@@ -123,7 +126,10 @@
           showLogin = true;
           return true;
         }
-        if (result?.key) issued = { value: result.key, page: 3 };
+        if (result?.key) {
+          issued = { value: result.key, page: 3 };
+          chatKey = result.key;
+        }
         if (result?.password) issued = { value: result.password, page: 6 };
         committed = true;
       }
@@ -189,7 +195,7 @@
     member = undefined;
     twoFactor = factorBusy = backwards = false;
     issued = undefined;
-    token = error = passwordError = "";
+    token = error = passwordError = chatKey = "";
     data = undefined;
     visited.clear();
     page = 0;
@@ -373,6 +379,9 @@
         <h2>{t("Last 100 requests")}</h2>
         <Logs entries={data.logs} />
       </div>
+    {/if}
+    {#if page === 8}
+      <section class="panel box"><Chat bind:key={chatKey} /></section>
     {/if}
     {#if visited.has(7)}
       <fieldset class="panel" hidden={page !== 7} disabled={saving}>

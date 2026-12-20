@@ -52,7 +52,8 @@
   let factorBusy = $state(false);
   const saving = $derived(pending === "Saving…" || factorBusy);
   let data = $state<Snapshot>();
-  let passwordChanged = $state(false);
+  // Why the sign-in form opened: after a password change or an expired session.
+  let signInNotice = $state<"" | "password" | "expired">("");
   // An administrator without 2FA must enable it before the panel opens.
   let setup = $state(false);
   let twoFactor = $state(false),
@@ -65,14 +66,14 @@
     if (token) return;
     info = infoRoute();
     showLogin = location.hash === "#login";
-    if (!showLogin) passwordChanged = false;
+    if (!showLogin) signInNotice = "";
     if (showLogin || info) window.scrollTo({ top: 0, behavior: "instant" });
   }
   function home() {
     history.replaceState(null, "", location.pathname + location.search);
     showLogin = false;
     info = "";
-    passwordChanged = false;
+    signInNotice = "";
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   function enter(
@@ -130,7 +131,7 @@
         if (signal.aborted) return false;
         if (path === "/auth/password") {
           logout();
-          passwordChanged = true;
+          signInNotice = "password";
           showLogin = true;
           return true;
         }
@@ -171,7 +172,11 @@
       if (signal.aborted) return false;
       const reason = e instanceof Error ? e.message : "Network";
       if (path === "/auth/password") passwordError = reason;
-      else if (e instanceof RequestError && e.status === 401) logout();
+      else if (e instanceof RequestError && e.status === 401) {
+        logout();
+        signInNotice = "expired";
+        showLogin = true;
+      }
       else if (e instanceof RequestError && e.status === 403 && !member) {
         data = undefined;
         setup = true;
@@ -343,7 +348,7 @@
   </main>
 {:else if !data}
   {#if showLogin}
-    <Login {passwordChanged} back={home} {enter} />
+    <Login notice={signInNotice} back={home} {enter} />
   {:else if !info}
     <Home />
   {/if}

@@ -401,4 +401,39 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	call("POST", "/auth/totp/enable", guarded, fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["guarded"], enable), 200)
 	call("GET", "/admin/state", guarded, "", 200)
+	testSessionIdle(t, db, call, guarded)
+}
+
+// Sessions slide with activity, expire when idle and never pass 12 hours.
+func testSessionIdle(t *testing.T, db *postgres.DB, call func(method, path, token, body string, status int) string, token string) {
+	t.Helper()
+	remaining := func() time.Duration {
+		t.Helper()
+		var left float64
+		if err := db.QueryRow(t.Context(), "SELECT extract(epoch FROM expires-now()) FROM sessions WHERE digest=$1", digest(token)).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(left * float64(time.Second))
+	}
+	set := func(sql string) {
+		t.Helper()
+		if _, err := db.Exec(t.Context(), sql, digest(token)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := remaining(); left > 31*time.Minute || left < 25*time.Minute {
+		t.Fatalf("administrator idle deadline %v", left)
+	}
+	set("UPDATE sessions SET expires=now()+interval '2 minutes' WHERE digest=$1")
+	call("GET", "/admin/state", token, "", 200)
+	if left := remaining(); left < 25*time.Minute {
+		t.Fatalf("activity did not extend the session: %v", left)
+	}
+	set("UPDATE sessions SET created=now()-interval '11 hours 50 minutes', expires=now()+interval '2 minutes' WHERE digest=$1")
+	call("GET", "/admin/state", token, "", 200)
+	if left := remaining(); left > 11*time.Minute || left < 8*time.Minute {
+		t.Fatalf("session extended past 12 hours: %v", left)
+	}
+	set("UPDATE sessions SET expires=now()-interval '1 second' WHERE digest=$1")
+	call("GET", "/admin/state", token, "", 401)
 }

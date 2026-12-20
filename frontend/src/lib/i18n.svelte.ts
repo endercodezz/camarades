@@ -1,4 +1,6 @@
 const ru = {
+  "Your session ended after inactivity. Sign in again.":
+    "Сеанс завершён из-за бездействия. Войдите снова.",
   "Enable two-factor authentication": "Включите двухфакторную аутентификацию",
   "Administrators sign in with a password and an authenticator code. The panel opens after you enable two-factor authentication.":
     "Администраторы входят по паролю и коду из приложения-аутентификатора. Панель откроется после включения двухфакторной аутентификации.",

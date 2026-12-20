@@ -77,5 +77,6 @@ func (g *gateway) me(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Invalid login or password")
 		return
 	}
+	g.touch(r.Context(), sessionToken(r))
 	send(w, 200, data)
 }

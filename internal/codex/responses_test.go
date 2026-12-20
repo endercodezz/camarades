@@ -92,6 +92,17 @@ func TestBlocked(t *testing.T) {
 	}
 }
 
+func TestLongLine(t *testing.T) {
+	line := strings.Repeat("x", maxEvent*2)
+	r := strings.NewReader(line)
+	if _, _, err := Peek(r); err == nil || r.Len() < maxEvent-1 {
+		t.Fatal("unbounded peek")
+	}
+	if _, err := Collect(strings.NewReader(line)); err == nil {
+		t.Fatal("oversized event accepted")
+	}
+}
+
 func TestPeek(t *testing.T) {
 	const created = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{}}\n\n"
 	ok := created + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\ndata: {\"type\":\"response.completed\"}\n\n"

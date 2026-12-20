@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"camarades/internal/codex"
 	"context"
@@ -177,11 +178,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			stream, failure, err := codex.Peek(resp.Body)
 			if err != nil {
 				resp.Body.Close()
-				status := exchangeStatus(r.Context(), err)
-				if status != 499 {
-					fail(w, 502, "Provider unavailable")
-				}
-				return status
+				return failExchange(w, r.Context(), err)
 			}
 			if failure != nil && codex.LimitReached(failure) {
 				resp.Body.Close()
@@ -213,11 +210,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			data, err = codex.ChatResult(data, reply.model)
 		}
 		if err != nil {
-			status := exchangeStatus(r.Context(), err)
-			if status != 499 {
-				fail(w, 502, "Provider unavailable")
-			}
-			return status
+			return failExchange(w, r.Context(), err)
 		}
 		send(w, 200, json.RawMessage(data))
 		return 200
@@ -244,9 +237,10 @@ var gone = errors.New("client disconnected")
 func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, convert func(emit func([]byte) error) error) int {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(200)
+	started := false
 	flush := http.NewResponseController(w)
 	write := func(data []byte) error {
+		started = true
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil || flush.Flush() != nil {
 			return gone
 		}
@@ -258,6 +252,14 @@ func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, convert
 	}
 	if errors.Is(err, gone) || ctx.Err() != nil {
 		return 499
+	}
+	if !started && errors.Is(err, bufio.ErrTooLong) {
+		return failExchange(w, ctx, err)
+	}
+	if errors.Is(err, bufio.ErrTooLong) {
+		note(w, "Provider event too large")
+		_ = write([]byte(`{"error":{"message":"Provider event too large","type":"Bad Gateway"}}`))
+		return 502
 	}
 	// Headers are already sent, so report the failure inside the stream.
 	_ = write([]byte(`{"error":{"message":"Provider rejected request","type":"Bad Gateway"}}`))

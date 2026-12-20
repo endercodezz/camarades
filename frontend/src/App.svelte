@@ -9,6 +9,7 @@
   import Overview from "./lib/Overview.svelte";
   import Confirmation, { confirmAction } from "./lib/Confirmation.svelte";
   import Icon from "./lib/Icon.svelte";
+  import PublicInfo from "./lib/PublicInfo.svelte";
   import Home from "./lib/Home.svelte";
   import Login from "./lib/Login.svelte";
   import Chat from "./lib/Chat.svelte";
@@ -54,17 +55,21 @@
   let passwordChanged = $state(false);
   let twoFactor = $state(false),
     member = $state<Member>();
+  const infoRoute = () => ["#terms", "#privacy"].includes(location.hash) ? location.hash : "";
+  let info = $state(infoRoute());
   let showLogin = $state(location.hash === "#login");
 
   function publicRoute() {
     if (token) return;
+    info = infoRoute();
     showLogin = location.hash === "#login";
     if (!showLogin) passwordChanged = false;
-    if (showLogin) window.scrollTo({ top: 0, behavior: "instant" });
+    if (showLogin || info) window.scrollTo({ top: 0, behavior: "instant" });
   }
   function home() {
     history.replaceState(null, "", location.pathname + location.search);
     showLogin = false;
+    info = "";
     passwordChanged = false;
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -293,7 +298,7 @@
   {home}
   admin={!!data}
   member={!!member}
-  login={showLogin}
+  login={showLogin || !!info}
 />
 {#if member || data}
   <Confirmation />
@@ -304,9 +309,10 @@
 {:else if !data}
   {#if showLogin}
     <Login {passwordChanged} back={home} {enter} />
-  {:else}
+  {:else if !info}
     <Home />
   {/if}
+  <PublicInfo page={info} />
 {:else}
   <main class={["wrap", "shell", { backwards }]}>
     {#if page !== 0}

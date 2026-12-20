@@ -12,6 +12,7 @@ import (
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -28,16 +29,20 @@ type gateway struct {
 	vault       cipher.AEAD
 	client      *http.Client
 	slots       chan struct{}
+	active      concurrency
+	logRate     windows[int]
+	loginRate   windows[string]
+	proxy       netip.Prefix
 	bodyBytes   atomic.Int64
 }
 
 func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 
-func New(db *postgres.DB, admin, master, ui string) http.Handler {
-	return newHandler(db, admin, master, ui, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+func New(db *postgres.DB, admin, master, ui string, proxy netip.Prefix) http.Handler {
+	return newHandler(db, admin, master, ui, proxy, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second}})
 }
-func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) http.Handler {
+func newHandler(db *postgres.DB, admin, master, ui string, proxy netip.Prefix, client *http.Client) http.Handler {
 	block, err := aes.NewCipher(digest(master))
 	if err != nil {
 		panic(err)
@@ -46,8 +51,9 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 	if err != nil {
 		panic(err)
 	}
-	g := &gateway{db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew}
+	g := &gateway{proxy: proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew}
 	mux := http.NewServeMux()
+	control := make(chan struct{}, 32)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -103,9 +109,17 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		slots := control
+		if strings.HasPrefix(r.URL.Path, "/v1/") {
+			slots = g.slots
+		}
+		if r.URL.Path == "/healthz" {
+			mux.ServeHTTP(w, r)
+			return
+		}
 		select {
-		case g.slots <- struct{}{}:
-			defer func() { <-g.slots }()
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
 		default:
 			fail(w, 503, "Server busy")
 			return

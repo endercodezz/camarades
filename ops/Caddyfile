@@ -1,0 +1,16 @@
+{$DOMAIN} {
+    header Strict-Transport-Security "max-age=31536000"
+    request_body {
+        max_size 8MiB
+    }
+    reverse_proxy {$UPSTREAM:127.0.0.1:8080} {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        flush_interval -1
+        transport http {
+            response_header_timeout 11m
+            read_timeout 12m
+            write_timeout 12m
+        }
+    }
+}

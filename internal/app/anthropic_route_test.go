@@ -19,6 +19,9 @@ func testAnthropicRoute(t *testing.T, db *postgres.DB, call func(method, path, t
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		last = string(raw)
+		if r.Header.Get("Anthropic-Beta") != "" {
+			t.Error("beta header leaked")
+		}
 		if r.URL.Path != "/v1/messages" || r.Header.Get("X-Api-Key") != "anthropic-secret" || r.Header.Get("Anthropic-Version") == "" || r.Header.Get("Authorization") != "" {
 			t.Error("unexpected upstream request ", r.URL.Path)
 		}
@@ -58,11 +61,20 @@ func testAnthropicRoute(t *testing.T, db *postgres.DB, call func(method, path, t
 	g := gateway{db: db, vault: vault, client: up.Client()}
 	post := func(path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/v1"+path, strings.NewReader(body))
+		r.Header.Set("Anthropic-Beta", "arbitrary")
 		r.Header.Set("Authorization", "Bearer "+key.Key)
 		w := httptest.NewRecorder()
 		g.forward(w, r)
 		return w
 	}
+	release, ok := g.reserveBody(bodyBudget - 1024)
+	if !ok {
+		t.Fatal("failed to fill budget")
+	}
+	if w := post("/chat/completions", `{"model":"claude","messages":[]}`); w.Code != 503 || !strings.Contains(w.Body.String(), "memory budget") {
+		t.Fatal("missing response reservation", w.Code)
+	}
+	release()
 	const messages = `"messages":[{"role":"system","content":"rules"},{"role":"user","content":"hi"}]`
 	w := post("/chat/completions", `{"model":"claude","stream":true,"stream_options":{"include_usage":true},`+messages+`}`)
 	if w.Code != 200 || w.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(w.Body.String(), `"object":"chat.completion.chunk"`) ||

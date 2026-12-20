@@ -2,6 +2,7 @@
   import { t, locale, switchLanguage, message } from "./lib/i18n.svelte";
   import Icon from "./lib/Icon.svelte";
   import Logs from "./lib/Logs.svelte";
+  import ChatGPT from "./lib/ChatGPT.svelte";
   import Resources from "./lib/Resources.svelte";
   import Teams from "./lib/Teams.svelte";
   import MemberPage from "./lib/Member.svelte";
@@ -397,7 +398,11 @@
           </div>
           <Logs entries={data.logs.slice(0, 6)} />
         {:else if page >= 1 && page <= 3}
-          {#key page}<Resources
+          {#if page === 1}<ChatGPT
+              {token}
+              accounts={data.chatgpt}
+              {save}
+            />{/if}{#key page}<Resources
               {data}
               {save}
               kind={page === 1 ? "providers" : page === 2 ? "models" : "keys"}

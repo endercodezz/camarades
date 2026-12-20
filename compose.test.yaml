@@ -19,7 +19,7 @@ services:
       - ./go.sum:/src/go.sum:ro
       - ./internal:/src/internal:ro
       - ./cmd:/src/cmd:ro
-      - ./build-cache:/cache:ro
+      - ./.tmp/build-cache:/cache:ro
       - modules:/go/pkg/mod
       - build:/root/.cache/go-build
     environment:

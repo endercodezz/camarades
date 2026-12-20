@@ -10,4 +10,10 @@ frontend/.env*
 !LICENSE
 !NOTICE
 !bootstrap.sh
-!build-cache
+.tmp
+!.tmp/build-cache/**/@v/*.mod
+!.tmp/build-cache/**/@v/*.info
+!.tmp/build-cache/**/@v/*.zip
+**/auth.json
+!LICENSE.codex
+!NOTICE.codex

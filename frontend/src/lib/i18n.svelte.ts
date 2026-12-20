@@ -1,4 +1,27 @@
 const ru = {
+  "Only the administrator can check Codex limits. These accounts are not shared with team API keys.":
+    "Лимиты Codex видит только администратор. API-ключи команды не дают доступа к этим аккаунтам.",
+  "Account label": "Название аккаунта",
+  "Enter an account label": "Укажите название аккаунта",
+  Cancel: "Отменить",
+  "Sign in with ChatGPT": "Войти через ChatGPT",
+  "Import auth.json": "Импортировать auth.json",
+  "Open OpenAI and enter the device code":
+    "Откройте страницу OpenAI и введите код устройства",
+  "Keep this page open. Never share your code.":
+    "Оставьте эту страницу открытой. Никому не сообщайте код.",
+  "Contacting Codex…": "Подключение к Codex…",
+  "Codex limits": "Лимиты Codex",
+  "Last checked": "Последняя проверка",
+  min: "мин",
+  Reset: "Сброс",
+  "Limits unavailable": "Данные недоступны",
+  "Invalid Codex auth.json":
+    "Не удалось прочитать auth.json для ChatGPT. Проверьте файл и авторизацию Codex.",
+  "Codex connection failed":
+    "Не удалось подключиться к Codex. Проверьте установку CLI и вход по коду устройства.",
+  "Cannot open credentials": "Не удалось расшифровать данные аккаунта",
+  "Invalid ID": "Неверный ID",
   Refresh: "Обновить",
   Teams: "Команды",
   Team: "Команда",

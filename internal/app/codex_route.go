@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The backend itself failed. Trying another account could repeat the request.
@@ -25,23 +27,6 @@ type codexAccount struct {
 // Publish the shared Codex provider once an account exists. Models stay explicit.
 const codexProvider = `INSERT INTO providers(name,base,protocol,secret)
  VALUES('ChatGPT Codex','https://chatgpt.com/backend-api/codex','codex','') ON CONFLICT DO NOTHING`
-
-func (g *gateway) codexAccounts(ctx context.Context) ([]codexAccount, error) {
-	rows, err := g.db.Query(ctx, "SELECT id,name,sealed FROM chatgpt_accounts WHERE enabled AND (blocked_until IS NULL OR blocked_until<=now()) ORDER BY id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var list []codexAccount
-	for rows.Next() {
-		var a codexAccount
-		if err = rows.Scan(&a.id, &a.name, &a.sealed); err != nil {
-			return nil, err
-		}
-		list = append(list, a)
-	}
-	return list, rows.Err()
-}
 
 func (g *gateway) skipCodex(id int, until time.Time) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -133,13 +118,20 @@ func (g *gateway) askCodex(ctx context.Context, a *codexAccount, url string, bod
 // relayCodex walks the accounts in order. It moves on only before any byte has
 // reached the client and only when an account is out of quota or signed out.
 func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string, body []byte, stream bool) int {
-	accounts, err := g.codexAccounts(r.Context())
-	if err != nil {
-		fail(w, 503, "Database unavailable")
-		return 503
-	}
-	for i := range accounts {
-		a := &accounts[i]
+	var lastID int
+	for {
+		a := new(codexAccount)
+		err := g.db.QueryRow(r.Context(), `SELECT id,name,sealed FROM chatgpt_accounts
+ WHERE id>$1 AND enabled AND (blocked_until IS NULL OR blocked_until<=now())
+ ORDER BY id LIMIT 1`, lastID).Scan(&a.id, &a.name, &a.sealed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			fail(w, 503, "Database unavailable")
+			return 503
+		}
+		lastID = a.id
 		resp, err := g.askCodex(r.Context(), a, base+"/responses", body)
 		if r.Context().Err() != nil {
 			if resp != nil {

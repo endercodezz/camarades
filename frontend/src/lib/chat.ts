@@ -88,25 +88,32 @@ export async function ask(
   if (!response.ok) return fail(response);
   if (!response.body) throw new Error("Connection failed");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const maxLine = 1024 * 1024;
   let buffer = "",
-    done = false,
     empty = true;
-  for (;;) {
-    const chunk = await reader.read();
-    buffer += chunk.value ?? "";
-    const lines = buffer.split("\n");
-    buffer = chunk.done ? "" : (lines.pop() ?? "");
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const event = readEvent(line.slice(5).trim());
-      if (event.text) {
-        empty = false;
-        onText(event.text);
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      const lines = (buffer + (chunk.value ?? "")).split("\n");
+      if (lines.some((line) => line.length > maxLine))
+        throw new Error("Response line too long");
+      buffer = chunk.done ? "" : (lines.pop() ?? "");
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const event = readEvent(line.slice(5).trim());
+        if (event.text) {
+          empty = false;
+          onText(event.text);
+        }
+        if (event.done) {
+          if (empty) throw new Error("The model returned no text");
+          return;
+        }
       }
-      done ||= !!event.done;
+      if (chunk.done) throw new Error("The response was interrupted");
     }
-    if (chunk.done) break;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  if (!done) throw new Error("The response was interrupted");
-  if (empty) throw new Error("The model returned no text");
 }

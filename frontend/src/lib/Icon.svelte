@@ -32,8 +32,6 @@
     <path d="M14 2 4 14h7l-1 8 10-12h-7z" />
   {:else if name === "arrow"}
     <path d="M4 12h16m-7-7 7 7-7 7" />
-  {:else if name === "down"}
-    <path d="M12 4v16m-7-7 7 7 7-7" />
   {:else if name === "records"}
     <ellipse cx="12" cy="5" rx="8" ry="3" /><path
       d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"
@@ -56,8 +54,6 @@
     <path d="M12 5v14M5 12h14"></path>
   {:else if name === "trash"}
     <path d="M4 7h16m-10 4v5m4-5v5M9 7l1-3h4l1 3m3 0-1 13H7L6 7"></path>
-  {:else if name === "power"}
-    <path d="M12 3v9"></path><path d="M7.1 5.7a8 8 0 1 0 9.8 0"></path>
   {:else if name === "login"}
     <path d="M14 5h5v14h-5m-4-3 4-4-4-4m4 4H4" />
   {:else if name === "logout"}
@@ -73,8 +69,6 @@
     ></path>
   {:else if name === "moon"}
     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"></path>
-  {:else if name === "overview"}
-    <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
   {:else if name === "usage"}
     <path d="M4 20V10m8 10V4m8 16v-7" />
   {:else if name === "settings"}

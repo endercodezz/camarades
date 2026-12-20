@@ -101,7 +101,7 @@ func Collect(r io.Reader) ([]byte, error) {
 			_ = json.Unmarshal(data, &delta)
 			text.WriteString(delta.Delta)
 		case "response.output_item.done":
-			items = append(items, bytes.Clone(event.Item))
+			items = append(items, event.Item)
 		case "response.completed", "response.incomplete", "response.failed":
 			if event.Response == nil {
 				return nil, unavailable

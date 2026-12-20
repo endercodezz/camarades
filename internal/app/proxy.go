@@ -55,12 +55,38 @@ WHERE team_id=$1 AND name=$2 AND enabled AND (day<>current_date OR used<daily)`,
 	return event, err
 }
 
+const maxBody = 8 << 20
+const bodyBudget = 64 << 20
+
+// Reserve the full limit for chunked uploads. Keep the reservation until
+// forwarding finishes because the HTTP transport may still hold the body.
+func (g *gateway) reserveBody(size int64) (func(), bool) {
+	if size < 0 {
+		size = maxBody
+	}
+	if g.bodyBytes.Add(size) > bodyBudget {
+		g.bodyBytes.Add(-size)
+		return nil, false
+	}
+	return func() { g.bodyBytes.Add(-size) }, true
+}
+
 func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	id := g.member(w, r)
 	if id == 0 {
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	if r.ContentLength > maxBody {
+		fail(w, 413, "Cannot read request (8 MiB maximum)")
+		return
+	}
+	release, ok := g.reserveBody(r.ContentLength)
+	if !ok {
+		fail(w, 503, "Server busy")
+		return
+	}
+	defer release()
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
 		fail(w, 413, "Cannot read request (8 MiB maximum)")
 		return
@@ -76,12 +102,6 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Ambiguous model")
 			return
 		}
-	}
-	// Re-encode the envelope so duplicate keys cannot select another upstream model.
-	body, err = json.Marshal(payload)
-	if err != nil {
-		fail(w, 400, "Invalid request")
-		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1")
 	protocol := "openai"
@@ -103,7 +123,6 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	if upstream != "" {
 		payload["model"], _ = json.Marshal(upstream)
-		body, _ = json.Marshal(payload)
 	}
 	if protocol == "codex" {
 		reply := codexReply{chat: path == "/chat/completions", model: model}
@@ -125,11 +144,15 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	target := path
 	var opts anthropic.Options
 	if translate {
-		if body, opts, err = anthropic.ChatRequest(payload); err != nil {
-			fail(w, 400, "Invalid request")
-			return
-		}
+		body, opts, err = anthropic.ChatRequest(payload)
 		target = "/messages"
+	} else {
+		// Re-encode the envelope so duplicate keys cannot select another upstream model.
+		body, err = json.Marshal(payload)
+	}
+	if err != nil {
+		fail(w, 400, "Invalid request")
+		return
 	}
 	token, err := g.vault.Open(nil, nil, sealed, []byte(protocol+" "+base))
 	if err != nil {

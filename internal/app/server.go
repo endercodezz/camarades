@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,7 @@ type gateway struct {
 	vault       cipher.AEAD
 	client      *http.Client
 	slots       chan struct{}
+	bodyBytes   atomic.Int64
 }
 
 func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }

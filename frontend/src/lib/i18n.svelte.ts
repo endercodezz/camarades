@@ -18,6 +18,7 @@ const ru = {
   Stop: "Остановить",
   "Clear chat": "Очистить чат",
   "Waiting for a reply…": "Ожидание ответа…",
+  "Response line too long": "Слишком длинная строка ответа",
   "The response was interrupted": "Ответ прервался",
   "The model returned no text": "Модель не вернула текст",
   "Invalid API key": "Неверный или отключённый API-ключ",
@@ -184,7 +185,6 @@ const ru = {
     "Сохраните ключ сейчас. Он показывается только один раз.",
   Dismiss: "Закрыть",
   "Team requests today": "Запросы команды за сегодня",
-  "Resets at 00:00 UTC": "Сброс в 00:00 UTC",
   "Enabled providers": "Активные провайдеры",
   "Available models": "Доступные модели",
   "Active keys": "Активные ключи",
@@ -204,8 +204,6 @@ const ru = {
   "Personal limits today": "Личные лимиты за сегодня",
   "No keys issued.": "Ключи ещё не выданы.",
   "Last 100 requests": "Последние 100 запросов",
-  "Team requests per UTC day": "Запросы команды в сутки по UTC",
-  "Save limit": "Сохранить лимит",
   "Client base URL": "Базовый адрес для клиентов",
   "Use a personal key with this endpoint. Remote clients need the team’s HTTPS address.":
     "Используйте персональный ключ. Для удалённых клиентов укажите HTTPS-адрес команды.",
@@ -216,7 +214,6 @@ const ru = {
   "Add a provider first to connect a model.":
     "Чтобы подключить модель, сначала добавьте провайдера.",
   "Team member": "Участник команды",
-  "Upstream model ID": "ID модели у провайдера",
   "Provider name": "Название провайдера",
   Protocol: "Протокол",
   "Base URL including version": "Базовый URL с версией API",

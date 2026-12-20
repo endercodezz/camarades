@@ -80,3 +80,20 @@ func TestExchangeFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestBodyBudget(t *testing.T) {
+	var g gateway
+	for range bodyBudget / maxBody {
+		release, ok := g.reserveBody(-1)
+		if !ok {
+			t.Fatal("chunked upload rejected too early")
+		}
+		defer release()
+	}
+	if _, ok := g.reserveBody(1); ok {
+		t.Fatal("budget exceeded")
+	}
+	if g.bodyBytes.Load() != bodyBudget {
+		t.Fatal("failed admission leaked budget")
+	}
+}

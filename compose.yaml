@@ -7,7 +7,7 @@ x-logs: &logs
 services:
   init:
     logging: *logs
-    image: alpine:3.23
+    image: alpine:3.25
     network_mode: none
     read_only: true
     volumes:

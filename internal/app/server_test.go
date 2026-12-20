@@ -19,7 +19,7 @@ import (
 )
 
 func TestAdminBoundary(t *testing.T) {
-	h := New(nil, "admin", "master", "", netip.Prefix{})
+	h := New(nil, "admin", "master", "", netip.Prefix{}, nil)
 	for _, path := range []string{"/admin/state", "/admin/keys", "/", "/v1/models"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -99,7 +99,7 @@ func TestGateway(t *testing.T) {
 	}))
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
-	h := newHandler(db, "admin", "master", "", netip.Prefix{}, up.Client())
+	h := newHandler(nil, db, "admin", "master", "", netip.Prefix{}, up.Client())
 	call := func(method, path, token, body string, status int) string {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -204,6 +204,9 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	state := call("GET", "/admin/state", "admin", "", 200)
 	if strings.Contains(state, "provider-secret") || strings.Contains(state, k.Key) {
 		t.Error("secret in response")
+	}
+	if !strings.Contains(state, `"release":{"current":"`) {
+		t.Error("release status missing from state")
 	}
 	var usage struct {
 		Team struct{ Used int }

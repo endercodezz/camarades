@@ -14,7 +14,7 @@ import (
 )
 
 func TestDisabledToken(t *testing.T) {
-	h := New(nil, "", "master", "", netip.Prefix{})
+	h := New(nil, "", "master", "", netip.Prefix{}, nil)
 	r := httptest.NewRequest("GET", "/admin/state", nil)
 	r.Header.Set("Authorization", "Bearer admin")
 	w := httptest.NewRecorder()

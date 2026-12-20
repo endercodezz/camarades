@@ -488,6 +488,11 @@ nav a:hover {
 .profile p {
   font-size: 16px;
 }
+.profile .version {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 0;
+}
 .profile-links {
   gap: 6px;
 }

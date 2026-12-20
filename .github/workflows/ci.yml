@@ -88,7 +88,17 @@ jobs:
       - name: Verify gateway, UI and access control
         run: |
           base=http://127.0.0.1:8080
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 "$base/healthz"
+          gateway="$(docker compose ps -aq gateway)"
+          test -n "$gateway"
+          for attempt in {1..45}; do
+            status="$(docker inspect --format '{{.State.Health.Status}}' "$gateway")"
+            if [ "$status" = healthy ]; then break; fi
+            sleep 2
+          done
+          if [ "$status" != healthy ]; then
+            echo "::error::Gateway did not become healthy within 90 seconds ($status)"
+            exit 1
+          fi
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/healthz")" = 204
           curl -fsS "$base/" | grep -q Camarades
           for route in admin/state me v1/models; do
@@ -96,6 +106,8 @@ jobs:
           done
           docker compose exec -T gateway codex --version
       - if: failure()
-        run: docker compose ps -a
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=20 gateway
       - if: always()
         run: docker compose down --volumes

@@ -85,6 +85,7 @@ func TestGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	t.Run("doctor", func(t *testing.T) { testDoctor(t, db) })
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer provider-secret" || r.Header.Get("Cookie") != "" || r.URL.Path != "/v1/chat/completions" {
 			t.Error("credential or path isolation")

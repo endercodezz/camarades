@@ -34,6 +34,8 @@ export type Snapshot = {
     id: number;
     name: string;
     checked: string;
+    enabled: boolean;
+    paused: string | null;
     limits: {
       primary: LimitWindow | null;
       secondary: LimitWindow | null;

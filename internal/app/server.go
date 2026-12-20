@@ -20,10 +20,13 @@ import (
 type gateway struct {
 	codexSlot chan struct{}
 	runCodex  func(context.Context, []byte, func(codex.Prompt) error) (codex.Result, error)
-	db        *postgres.DB
-	vault     cipher.AEAD
-	client    *http.Client
-	slots     chan struct{}
+	// Token rotation must not wait for a device login holding codexSlot.
+	refreshSlot chan struct{}
+	renewCodex  func(context.Context, []byte) (codex.Result, error)
+	db          *postgres.DB
+	vault       cipher.AEAD
+	client      *http.Client
+	slots       chan struct{}
 }
 
 func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
@@ -41,7 +44,7 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 	if err != nil {
 		panic(err)
 	}
-	g := &gateway{db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run}
+	g := &gateway{db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -63,6 +66,7 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 	api.HandleFunc("POST /admin/chatgpt/import", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/refresh", g.chatgpt)
 	api.HandleFunc("DELETE /admin/chatgpt/{id}", g.deleteChatGPT)
+	api.HandleFunc("PATCH /admin/chatgpt/{id}", g.toggleChatGPT)
 	api.HandleFunc("POST /admin/{kind}", g.create)
 	api.HandleFunc("PATCH /admin/{kind}/{id}", g.update)
 	api.HandleFunc("DELETE /admin/{kind}/{id}", g.remove)

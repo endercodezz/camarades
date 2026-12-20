@@ -27,7 +27,7 @@ func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member str
 	}
 	block, _ := aes.NewCipher(make([]byte, 32))
 	vault, _ := cipher.NewGCMWithRandomNonce(block)
-	g := gateway{db: db, vault: vault, codexSlot: make(chan struct{}, 1)}
+	g := gateway{db: db, vault: vault, codexSlot: make(chan struct{}, 1), refreshSlot: make(chan struct{}, 1)}
 	g.runCodex = func(ctx context.Context, raw []byte, show func(codex.Prompt) error) (codex.Result, error) {
 		if !strings.Contains(string(raw), "fake-refresh") {
 			t.Fatal("missing import data")

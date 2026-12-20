@@ -11,7 +11,7 @@
   }: {
     token: string;
     accounts: Snapshot["chatgpt"];
-    save: (path?: string, method?: string) => Promise<boolean>;
+    save: (path?: string, method?: string, body?: object) => Promise<boolean>;
   } = $props();
   let name = $state(""),
     error = $state(""),
@@ -95,7 +95,7 @@
   <h2>ChatGPT · Codex</h2>
   <p>
     {t(
-      "Only the administrator can check Codex limits. These accounts are not shared with team API keys.",
+      "Publish a model on the ChatGPT Codex provider to use these accounts with team API keys. Accounts are used from top to bottom. When one reaches its limit, requests move to the next.",
     )}
   </p>
   <form
@@ -155,7 +155,7 @@
           <tr>
             <th>{t("Account label")}</th><th>{t("Codex limits")}</th><th>
               {t("Last checked")}
-            </th><th>{t("Actions")}</th>
+            </th><th>{t("Status")}</th><th>{t("Actions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -175,7 +175,23 @@
                 {:else}{t("Limits unavailable")}{/if}
               </td><td>{formatDateTime(account.checked)}</td>
               <td>
+                {!account.enabled
+                  ? t("Disabled")
+                  : account.paused
+                    ? t("Paused until") + " " + formatDateTime(account.paused)
+                    : t("Enabled")}
+              </td>
+              <td>
                 <div class="actions">
+                  <button
+                    disabled={!!pending}
+                    onclick={() =>
+                      save("chatgpt/" + account.id, "PATCH", {
+                        enabled: !account.enabled,
+                      })}
+                  >
+                    {account.enabled ? t("Disable") : t("Enable")}
+                  </button>
                   <button
                     disabled={!!pending}
                     onclick={() => connect(account.id + "/refresh")}

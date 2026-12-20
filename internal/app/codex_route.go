@@ -179,7 +179,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 		if resp.StatusCode < 300 {
 			// A stream can still report an exhausted account before its first
 			// output. Hold that prefix back so the request can move on unnoticed.
-			head, failure, err := codex.Peek(resp.Body)
+			stream, failure, err := codex.Peek(resp.Body)
 			if err != nil {
 				resp.Body.Close()
 				status := exchangeStatus(r.Context(), err)
@@ -196,7 +196,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			resp.Body = struct {
 				io.Reader
 				io.Closer
-			}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+			}{stream, resp.Body}
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode >= 300 {

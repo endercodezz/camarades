@@ -3,6 +3,7 @@ package codex
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,10 @@ func TestCollect(t *testing.T) {
 	if err != nil || string(data) != `{"id":"r","output":[{"id":"one"}]}` {
 		t.Fatal(string(data), err)
 	}
+	data, err = Collect(strings.NewReader(`data: {"type":"response.output_text.delta","delta":"He"}` + "\n" + `data: {"type":"response.output_text.delta","delta":"y"}` + "\n" + `data: {"type":"response.completed","response":{"output":[]}}`))
+	if err != nil || !strings.Contains(string(data), `"text":"Hey"`) {
+		t.Fatal("deltas not collected: ", string(data))
+	}
 	if _, err = Collect(strings.NewReader(item)); err == nil {
 		t.Fatal("accepted truncated stream")
 	}
@@ -90,9 +95,12 @@ func TestBlocked(t *testing.T) {
 func TestPeek(t *testing.T) {
 	const created = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{}}\n\n"
 	ok := created + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\ndata: {\"type\":\"response.completed\"}\n\n"
-	head, failure, err := Peek(strings.NewReader(ok))
-	if err != nil || failure != nil || !strings.HasPrefix(ok, string(head)) || !strings.Contains(string(head), "delta") || strings.Contains(string(head), "completed") {
-		t.Fatalf("%q %s %v", head, failure, err)
+	stream, failure, err := Peek(strings.NewReader(ok))
+	if err != nil || failure != nil {
+		t.Fatal(failure, err)
+	}
+	if all, _ := io.ReadAll(stream); string(all) != ok {
+		t.Fatalf("stream not replayed intact: %q", all)
 	}
 	for _, tt := range []struct {
 		stream string
@@ -112,7 +120,10 @@ func TestPeek(t *testing.T) {
 	if got := Blocked(failure, 0, time.Unix(1_800_000_000, 0)); got.Unix() != 1800003600 {
 		t.Fatal("reset time lost: ", got)
 	}
-	if head, failure, err = Peek(strings.NewReader(created)); err != nil || failure != nil || string(head) != created {
+	if stream, failure, err = Peek(strings.NewReader(created)); err != nil || failure != nil {
+		t.Fatal("short stream failed")
+	}
+	if all, _ := io.ReadAll(stream); string(all) != created {
 		t.Fatal("short stream not replayed")
 	}
 }

@@ -1,0 +1,93 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// logWriter remembers the response status and short notes on why a request
+// ended as it did. Notes come only from gateway code, never from bodies.
+type logWriter struct {
+	http.ResponseWriter
+	status int
+	notes  []string
+	// logged is set once the quota reservation created the log row.
+	logged bool
+}
+
+func (l *logWriter) WriteHeader(code int) {
+	if l.status == 0 {
+		l.status = code
+	}
+	l.ResponseWriter.WriteHeader(code)
+}
+
+func (l *logWriter) Write(b []byte) (int, error) {
+	if l.status == 0 {
+		l.status = 200
+	}
+	return l.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach Flush on the real writer.
+func (l *logWriter) Unwrap() http.ResponseWriter { return l.ResponseWriter }
+
+func (l *logWriter) detail() string {
+	s := strings.Join(l.notes, "; ")
+	if len(s) > 500 {
+		s = s[:500]
+	}
+	return s
+}
+
+// note records a reason for the request log when w belongs to a client request.
+func note(w http.ResponseWriter, format string, args ...any) {
+	if l, ok := w.(*logWriter); ok && len(l.notes) < 8 {
+		l.notes = append(l.notes, fmt.Sprintf(format, args...))
+	}
+}
+
+var errorCode = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
+
+// providerError extracts only the error type or code from a provider error
+// body. Messages may quote the request, so they are never kept.
+func providerError(body io.Reader) string {
+	var e struct {
+		Type  string `json:"type"`
+		Error struct {
+			Type string `json:"type"`
+			Code any    `json:"code"`
+		} `json:"error"`
+	}
+	if body == nil {
+		return ""
+	}
+	data, _ := io.ReadAll(io.LimitReader(body, 16<<10))
+	if json.Unmarshal(data, &e) != nil {
+		return ""
+	}
+	var parts []string
+	for _, v := range []any{e.Error.Code, e.Error.Type} {
+		if s := fmt.Sprint(v); v != nil && s != "" && errorCode.MatchString(s) && !strings.EqualFold(s, "error") {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// logRejected records a request refused before quotas were charged.
+func (g *gateway) logRejected(id int, model, path string, l *logWriter, start time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if _, err := g.db.Exec(ctx, "INSERT INTO requests(member,model,endpoint,status,ms,detail,charged) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),false)",
+		id, model, path, l.status, time.Since(start).Milliseconds(), l.detail()); err != nil {
+		log.Print("could not log rejected request")
+	}
+}

@@ -386,7 +386,7 @@
     {:else if page === 5}
       <div class="panel">
         <h2>{t("Last 100 requests")}</h2>
-        <Logs entries={data.logs} />
+        <Logs entries={data.logs} filter />
       </div>
     {/if}
     {#if page === 8}

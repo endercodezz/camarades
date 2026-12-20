@@ -21,6 +21,12 @@ import (
 
 var exhausted = errors.New("daily quota reached")
 
+// quota names the limit that stopped a request; it matches exhausted.
+type quota string
+
+func (q quota) Error() string        { return string(q) }
+func (q quota) Is(target error) bool { return target == exhausted }
+
 // All three counters and the audit row commit together. Never hold locks during inference.
 func (g *gateway) reserve(ctx context.Context, id int, model, path string) (int64, error) {
 	var event int64
@@ -29,7 +35,7 @@ func (g *gateway) reserve(ctx context.Context, id int, model, path string) (int6
 		err := tx.QueryRow(ctx, `UPDATE api_keys SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
  WHERE id=$1 AND enabled AND (account IS NULL OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=api_keys.account AND a.enabled)) AND (day<>current_date OR used<daily) RETURNING team_id`, id).Scan(&team)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return exhausted
+			return quota("Key daily limit reached")
 		}
 		if err != nil {
 			return err
@@ -40,7 +46,7 @@ func (g *gateway) reserve(ctx context.Context, id int, model, path string) (int6
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return exhausted
+			return quota("Team daily limit reached")
 		}
 		tag, err = tx.Exec(ctx, `UPDATE models SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
 WHERE team_id=$1 AND name=$2 AND enabled AND (day<>current_date OR used<daily)`, team, model)
@@ -48,7 +54,7 @@ WHERE team_id=$1 AND name=$2 AND enabled AND (day<>current_date OR used<daily)`,
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return exhausted
+			return quota("Model daily limit reached")
 		}
 		return tx.QueryRow(ctx, "INSERT INTO requests(member,model,endpoint) VALUES($1,$2,$3) RETURNING id", id, model, path).Scan(&event)
 	})
@@ -76,6 +82,15 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
+	// Requests refused before quotas are charged still reach the log.
+	lw := &logWriter{ResponseWriter: w}
+	w = lw
+	start, model, path := time.Now(), "", strings.TrimPrefix(r.URL.Path, "/v1")
+	defer func() {
+		if !lw.logged && lw.status >= 400 {
+			g.logRejected(id, model, path, lw, start)
+		}
+	}()
 	if r.ContentLength > maxBody {
 		fail(w, 413, "Cannot read request (8 MiB maximum)")
 		return
@@ -92,8 +107,8 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload map[string]json.RawMessage
-	var model string
 	if json.Unmarshal(body, &payload) != nil || json.Unmarshal(payload["model"], &model) != nil || !modelID.MatchString(model) {
+		model = ""
 		fail(w, 400, "Invalid model or JSON")
 		return
 	}
@@ -103,7 +118,6 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/v1")
 	protocol := "openai"
 	if strings.HasPrefix(path, "/messages") {
 		protocol = "anthropic"
@@ -232,6 +246,7 @@ func quotaRetryAfter(now time.Time) string {
 func (g *gateway) account(ctx context.Context, cancel context.CancelFunc, w http.ResponseWriter, id int, model, path string, run func() int) {
 	event, err := g.reserve(ctx, id, model, path)
 	if errors.Is(err, exhausted) {
+		note(w, "%s", err)
 		w.Header().Set("Retry-After", quotaRetryAfter(time.Now()))
 		fail(w, 429, "Daily request quota reached")
 		return
@@ -241,11 +256,19 @@ func (g *gateway) account(ctx context.Context, cancel context.CancelFunc, w http
 		return
 	}
 	cancel()
+	lw, _ := w.(*logWriter)
+	if lw != nil {
+		lw.logged = true
+	}
 	start := time.Now()
 	status := run()
+	detail := ""
+	if lw != nil {
+		detail = lw.detail()
+	}
 	cleanup, stop := context.WithTimeout(context.Background(), 4*time.Second)
 	defer stop()
-	if _, err = g.db.Exec(cleanup, "UPDATE requests SET status=$1,ms=$2 WHERE id=$3", status, time.Since(start).Milliseconds(), event); err != nil {
+	if _, err = g.db.Exec(cleanup, "UPDATE requests SET status=$1,ms=$2,detail=NULLIF($3,'') WHERE id=$4", status, time.Since(start).Milliseconds(), detail, event); err != nil {
 		log.Print("could not finalize request ", event)
 	}
 }
@@ -279,6 +302,7 @@ func (g *gateway) pass(ctx context.Context, w http.ResponseWriter, resp *http.Re
 		if retry := resp.Header.Get("Retry-After"); retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
+		note(w, "Provider HTTP %d %s", resp.StatusCode, providerError(resp.Body))
 		fail(w, code, "Provider rejected request")
 		return code
 	}

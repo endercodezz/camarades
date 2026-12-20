@@ -119,6 +119,7 @@ func send(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 func fail(w http.ResponseWriter, status int, msg string) {
+	note(w, "%s", msg)
 	send(w, status, map[string]any{"error": map[string]string{"message": msg, "type": http.StatusText(status)}})
 }
 

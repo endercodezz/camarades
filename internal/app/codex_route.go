@@ -153,6 +153,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 		}
 		if err != nil {
 			log.Print("ChatGPT account unavailable ", a.id)
+			note(w, "ChatGPT %s: sign-in failed, skipped", a.name)
 			g.skipCodex(a.id, time.Now().Add(time.Minute))
 			continue
 		}
@@ -161,9 +162,11 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 			resp.Body.Close()
 			seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			note(w, "ChatGPT %s: limit reached, switched", a.name)
 			g.skipCodex(a.id, codex.Blocked(detail, time.Duration(min(max(seconds, 0), 1<<31-1))*time.Second, time.Now()))
 			continue
 		case 401, 402, 403:
+			note(w, "ChatGPT %s: HTTP %d, skipped", a.name, resp.StatusCode)
 			resp.Body.Close()
 			g.skipCodex(a.id, time.Now().Add(5*time.Minute))
 			continue
@@ -182,6 +185,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			}
 			if failure != nil && codex.LimitReached(failure) {
 				resp.Body.Close()
+				note(w, "ChatGPT %s: limit reached, switched", a.name)
 				g.skipCodex(a.id, codex.Blocked(failure, 0, time.Now()))
 				continue
 			}
@@ -191,6 +195,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			}{stream, resp.Body}
 		}
 		defer resp.Body.Close()
+		note(w, "via ChatGPT %s", a.name)
 		if resp.StatusCode >= 300 {
 			return g.pass(r.Context(), w, resp)
 		}

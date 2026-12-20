@@ -4,6 +4,7 @@ import (
 	"camarades/internal/adapter/postgres"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/pquerna/otp/totp"
 	"io"
@@ -184,7 +185,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	for range 24 {
 		wg.Go(func() {
 			_, err := g.reserve(context.Background(), 1, "demo", "/chat/completions")
-			if err != nil && err != exhausted {
+			if err != nil && !errors.Is(err, exhausted) {
 				t.Error(err)
 			}
 		})
@@ -198,19 +199,27 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	var usage struct {
 		Team struct{ Used int }
 		Keys []struct{ Used int }
-		Logs []struct{ ID string }
+		Logs []struct {
+			ID      string
+			Charged bool
+		}
 	}
 	if json.Unmarshal([]byte(state), &usage) != nil || usage.Team.Used != 5 || len(usage.Keys) != 1 || usage.Keys[0].Used != 5 {
 		t.Fatal("unexpected usage")
 	}
 	seen := make(map[string]bool)
+	charged := 0
 	for _, entry := range usage.Logs {
 		if entry.ID == "" || seen[entry.ID] {
 			t.Fatal("missing or duplicate log ID")
 		}
 		seen[entry.ID] = true
+		if entry.Charged {
+			charged++
+		}
 	}
-	if len(seen) != usage.Team.Used {
+	// Refused requests are logged too but never charged.
+	if charged != usage.Team.Used || len(seen) == charged {
 		t.Fatal("incomplete request log")
 	}
 	call("PATCH", "/admin/team/1", "admin", `{"daily":10}`, 204)
@@ -339,6 +348,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("PATCH", "/admin/team/1", "admin", `{"daily":100}`, 204)
 	testCodexRoute(t, db, call)
 	testAnthropicRoute(t, db, call)
+	testRequestLog(t, db)
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db, h) })
 }

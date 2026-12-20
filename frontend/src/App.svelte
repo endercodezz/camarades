@@ -1,14 +1,24 @@
 <script lang="ts">
-  import { t, locale, switchLanguage, message } from "./lib/i18n.svelte";
+  import { t, locale, message } from "./lib/i18n.svelte";
+  import { tick } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
+  import { appear } from "./lib/motion";
+  import Meter from "./lib/Meter.svelte";
+  import IssuedKey from "./lib/IssuedKey.svelte";
+  import Topbar from "./lib/Topbar.svelte";
+  import Overview from "./lib/Overview.svelte";
+  import Confirmation from "./lib/Confirmation.svelte";
   import Icon from "./lib/Icon.svelte";
-  import Logs from "./lib/Logs.svelte";
+  import Home from "./lib/Home.svelte";
+  import Login from "./lib/Login.svelte";
   import ChatGPT from "./lib/ChatGPT.svelte";
-  import Resources from "./lib/Resources.svelte";
   import Factor from "./lib/Factor.svelte";
   import Records from "./lib/Records.svelte";
+  import Logs from "./lib/Logs.svelte";
+  import Resources from "./lib/Resources.svelte";
   import Teams from "./lib/Teams.svelte";
   import MemberPage from "./lib/Member.svelte";
-  import { request, type Snapshot, type Member } from "./lib/api";
+  import { request, RequestError, type Snapshot, type Member } from "./lib/api";
   import { createThemeStore } from "./lib/theme.svelte";
   const theme = createThemeStore();
   theme.apply(theme.resolved);
@@ -22,152 +32,192 @@
     t("Settings"),
     t("Data"),
   ]);
-  const icons = [
-    "overview",
-    "provider",
-    "proxy",
-    "key",
-    "usage",
-    "logs",
-    "settings",
-    "records",
-  ];
   let page = $state<number>(0);
   let token = $state(""),
     error = $state(""),
-    issued = $state(""),
-    busy = $state(false);
+    issued = $state<{ value: string; page: 3 | 6 }>();
+  const kinds = ["providers", "models", "keys"] as const;
+  const visited = new SvelteSet<number>();
+  let backwards = $state(false);
+  let pending = $state<"Saving…" | "Updating…">();
+  let success = $state<"Saved" | "Updated">();
+  const notice = $derived(pending ?? success);
+  let successTimer: number;
+  let active: AbortController | undefined;
+  let passwordError = $state("");
+  let factorBusy = $state(false);
+  const saving = $derived(pending === "Saving…" || factorBusy);
   let data = $state<Snapshot>();
   let passwordChanged = $state(false);
-  let username = $state(""),
-    password = $state(""),
-    code = $state(""),
-    twoFactor = $state(false),
-    issuedPassword = $state(false),
+  let twoFactor = $state(false),
     member = $state<Member>();
-  async function login() {
-    passwordChanged = false;
-    busy = true;
-    error = "";
-    try {
-      const login = await request<{
-        token: string;
-        role: string;
-        twoFactor: boolean;
-      }>("", "/auth/login", "POST", {
-        name: username,
-        password,
-        code: code.trim(),
-      });
-      token = login.token;
-      twoFactor = login.twoFactor;
-      code = "";
-      password = "";
-      if (login.role === "user") {
-        member = await request<Member>(token, "/me");
-        return;
-      }
-      await refresh();
-    } catch (e) {
-      error = e instanceof Error ? e.message : "Network";
-    } finally {
-      busy = false;
-    }
-  }
-  async function refreshMember() {
-    error = "";
-    const session = token;
-    try {
-      const result = await request<Member>(session, "/me");
-      if (token === session) member = result;
-    } catch {
-      if (token === session) logout();
-    }
-  }
-  let updated = $state(0);
-  const next = $derived(
-    !data?.providers.length ? 1 : !data.models.length ? 2 : 3,
-  );
-  const endpoint = location.origin + "/v1";
-  function navigate(n: number) {
-    page = n;
-    error = "";
-    issued = "";
-  }
-  async function refresh() {
-    data = await request<Snapshot>(token);
+  let showLogin = $state(location.hash === "#login");
 
+  function publicRoute() {
+    if (token) return;
+    showLogin = location.hash === "#login";
+    if (!showLogin) passwordChanged = false;
+    if (showLogin) window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  function home() {
+    history.replaceState(null, "", location.pathname + location.search);
+    showLogin = false;
+    passwordChanged = false;
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  function enter(
+    session: string,
+    hasFactor: boolean,
+    snapshot?: Snapshot,
+    profile?: Member,
+  ) {
+    home();
+    token = session;
+    twoFactor = hasFactor;
+    data = snapshot;
+    member = profile;
     updated = Date.now();
   }
-  async function save(path = "", method = "GET", payload?: object) {
-    if (busy) return false;
-    busy = true;
+  let updated = $state(0);
+  const endpoint = location.origin + "/v1";
+  function navigate(n: number) {
+    if (page === n) return;
+    if (page === issued?.page) issued = undefined;
+    backwards = n < page;
+    visited.add(n);
+    page = n;
     error = "";
+    passwordError = "";
+    const fromNav = document.activeElement?.closest("nav");
+    window.scrollTo({ top: 0, behavior: "instant" });
+    if (!fromNav)
+      tick().then(() =>
+        document
+          .querySelector<HTMLElement>(".shell h1")
+          ?.focus({ preventScroll: true }),
+      );
+  }
+
+  async function save(path = "", method = "GET", payload?: object) {
+    if (saving) return false;
+    // A write supersedes an in-flight read. Only the latest session can render results.
+    active?.abort();
+    const action = new AbortController();
+    active = action;
+    const { signal } = action;
+    pending = path ? "Saving…" : "Updating…";
+    clearTimeout(successTimer);
+    success = undefined;
+    error = "";
+    passwordError = "";
+    let committed = false;
     try {
       if (path) {
         const result = await request<
           { key?: string; password?: string } | undefined
-        >(token, path, method, payload);
-        if (result?.key || result?.password) {
-          issuedPassword = !!result.password;
-          issued = result.password ?? result.key ?? "";
+        >(token, path, method, payload, signal);
+        if (signal.aborted) return false;
+        if (path === "/auth/password") {
+          logout();
+          passwordChanged = true;
+          showLogin = true;
+          return true;
         }
+        if (result?.key) issued = { value: result.key, page: 3 };
+        if (result?.password) issued = { value: result.password, page: 6 };
+        committed = true;
       }
-      await refresh();
+      if (member) {
+        const profile = await request<Member>(
+          token,
+          "/me",
+          "GET",
+          undefined,
+          signal,
+        );
+        if (signal.aborted) return false;
+        member = profile;
+      } else {
+        const snapshot = await request<Snapshot>(
+          token,
+          "state",
+          "GET",
+          undefined,
+          signal,
+        );
+        if (signal.aborted) return false;
+        data = snapshot;
+      }
+      updated = Date.now();
+      success = path ? "Saved" : "Updated";
+      successTimer = window.setTimeout(() => (success = undefined), 2200);
       return true;
     } catch (e) {
-      error = e instanceof Error ? e.message : "Network";
-      return false;
+      if (signal.aborted) return false;
+      const reason = e instanceof Error ? e.message : "Network";
+      if (path === "/auth/password") passwordError = reason;
+      else if (e instanceof RequestError && e.status === 401) logout();
+      else
+        error = committed ? "Saved. Refresh to see the latest data." : reason;
+      return committed;
     } finally {
-      busy = false;
+      if (active === action) {
+        active = undefined;
+        pending = undefined;
+      }
     }
   }
-  async function changePassword(
+
+  function changePassword(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
   ) {
     event.preventDefault();
-    if (busy) return;
     const form = new FormData(event.currentTarget);
-    busy = true;
-    error = "";
-    try {
-      await request(token, "/auth/password", "POST", {
-        currentPassword: form.get("currentPassword"),
-        newPassword: form.get("newPassword"),
-      });
-      token = "";
-      logout();
-      passwordChanged = true;
-    } catch (e) {
-      error = e instanceof Error ? e.message : "Network";
-    } finally {
-      busy = false;
-    }
+    save("/auth/password", "POST", {
+      currentPassword: form.get("currentPassword"),
+      newPassword: form.get("newPassword"),
+    });
   }
   function logout() {
+    active?.abort();
+    active = undefined;
+    clearTimeout(successTimer);
+    success = pending = undefined;
     if (token.startsWith("cm-session-"))
       void request(token, "/auth/logout", "POST").catch(() => {});
-    password = "";
-    username = "";
+    home();
     member = undefined;
-    twoFactor = false;
-    code = "";
-    token = "";
+    twoFactor = factorBusy = backwards = false;
+    issued = undefined;
+    token = error = passwordError = "";
     data = undefined;
-    navigate(0);
+    visited.clear();
+    page = 0;
   }
 </script>
 
+<svelte:window onhashchange={publicRoute} />
+
 {#snippet passwordForm()}
-  <Factor {token} bind:enabled={twoFactor} bind:busy />
-  <details>
+  <Factor
+    {token}
+    bind:enabled={twoFactor}
+    bind:busy={factorBusy}
+    visible={!!member || page === 6}
+  />
+  <details class="password">
     <summary>{t("Change my password")}</summary>
     <p>{t("You’ll be signed out on all devices.")}</p>
-    <form class="inline" onsubmit={changePassword}>
+    <form
+      class="inline"
+      onsubmit={changePassword}
+      oninput={() => (passwordError = "")}
+    >
       <label>
         {t("Current password")}<input
           type="password"
           name="currentPassword"
+          aria-invalid={passwordError === "Incorrect current password"}
           autocomplete="current-password"
           required
         />
@@ -176,282 +226,182 @@
         {t("New password (12+ characters)")}<input
           type="password"
           name="newPassword"
+          aria-invalid={passwordError.startsWith("Choose a different password")}
           autocomplete="new-password"
           minlength="12"
           required
         />
       </label>
-      <button class="primary" disabled={busy}>{t("Change my password")}</button>
+      <button class="primary" disabled={saving}>
+        {t("Change my password")}
+      </button>
+      {#if passwordError}<p role="alert" in:appear>
+          {message(passwordError)}
+        </p>{/if}
     </form>
   </details>
 {/snippet}
 
-{#snippet brand()}
-  <div class="brand">
-    <svg
-      width="32"
-      height="32"
-      viewBox="0 0 32 32"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path
-        stroke="currentColor"
-        stroke-width="4"
-        d="M27 9 16 3 5 9v14l11 6 11-6M22 12l-6-3-6 3v8l6 3 6-3"
-      />
-    </svg>Camarades
+{#snippet refreshButton()}
+  <button
+    class={["refresh", { waiting: !!pending, success: !!success }]}
+    aria-label={t("Refresh")}
+    title={t("Refresh")}
+    onclick={() => save()}
+    disabled={!!pending || factorBusy}
+  >
+    <Icon name={success ? "check" : "refresh"} size={16} />
+    {#if !member}
+      {new Date(updated).toLocaleTimeString(locale.code, { hour12: false })}
+    {/if}
+  </button>
+{/snippet}
+{#snippet feedback()}
+  <div class="feedback" role="status">
+    {#if notice}
+      <div in:appear>{t(notice)}</div>
+    {/if}
   </div>
+  {#if error}<p class="feedback" role="alert" in:appear>
+      {message(error)}
+      <button onclick={() => (error = "")}>{t("Dismiss")}</button>
+    </p>{/if}
 {/snippet}
-{#snippet themeButton()}
-  <button
-    type="button"
-    class="language"
-    aria-label={locale.code === "ru" ? "English" : "Русский"}
-    title={locale.code === "ru" ? "English" : "Русский"}
-    onclick={switchLanguage}
-  >
-    {locale.code === "ru" ? "EN" : "RU"}
-  </button>
-  <button
-    type="button"
-    aria-label={t("Switch theme")}
-    title={t("Switch theme")}
-    onclick={() => theme.set(theme.resolved === "dark" ? "light" : "dark")}
-  >
-    <Icon name={theme.resolved === "dark" ? "sun" : "moon"} size={18} />
-  </button>
-{/snippet}
-{#if member}
-  <main class="member">
-    <header>
-      {@render brand()}
-      <div class="actions">
-        {@render themeButton()}<button
-          aria-label={t("Refresh")}
-          onclick={refreshMember}
-          disabled={busy}
-        >
-          <Icon name="refresh" size={16} />
-        </button><button disabled={busy} onclick={logout}>
-          {t("Sign out")}
-        </button>
-      </div>
-    </header>
-    {#if error}<p role="alert">{message(error)}</p>{/if}
-    {@render passwordForm()}
-    <MemberPage info={member} />
-  </main>
-{:else if !data}
-  <div class="login">
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        login();
-      }}
-    >
-      <div class="row">
-        {@render brand()}
-        <div class="actions">{@render themeButton()}</div>
-      </div>
-      <h1>{t("Gateway sign-in")}</h1>
-      {#if passwordChanged}<p role="status">
-          {t("Password changed. Sign in again.")}
-        </p>{/if}
 
-      <label>
-        {t("Username")}<input
-          required
-          autocomplete="username"
-          bind:value={username}
-        />
-      </label>
-      <label>
-        {t("Password")}<input
-          type="password"
-          required
-          autocomplete="current-password"
-          bind:value={password}
-        />
-      </label>
-      <label>
-        {t("Authenticator or backup code (if enabled)")}<input
-          autocomplete="one-time-code"
-          bind:value={code}
-        />
-      </label>
-      {#if error}<p role="alert">{message(error)}</p>{/if}
-      <button class="primary" disabled={busy}>
-        {busy ? t("Connecting…") : t("Sign in")}
-      </button>
-    </form>
-  </div>
+<div id="top"></div>
+<Topbar
+  {theme}
+  {page}
+  {pages}
+  {navigate}
+  {logout}
+  {home}
+  admin={!!data}
+  member={!!member}
+  login={showLogin}
+/>
+{#if member || data}
+  {@render feedback()}
+{/if}
+{#if member}
+  <MemberPage info={member} refresh={refreshButton} security={passwordForm} />
+{:else if !data}
+  {#if showLogin}
+    <Login {passwordChanged} back={home} {enter} />
+  {:else}
+    <Home />
+  {/if}
 {:else}
-  <div class="shell">
-    <aside>
-      {@render brand()}
-      <nav>
-        {#each pages as title, i}
-          <button
-            class={{ active: page === i }}
-            disabled={busy}
-            aria-current={page === i ? "page" : undefined}
-            onclick={() => navigate(i)}
-          >
-            <Icon name={icons[i]} size={18} />{title}
-          </button>
-        {/each}
-      </nav>
-      <div class="bottom">
-        {@render themeButton()}<button disabled={busy} onclick={logout}>
-          <Icon name="logout" size={17} />{t("Sign out")}
-        </button>
+  <Confirmation />
+  <main class={["wrap", "shell", { backwards }]}>
+    {#if page !== 0}
+      <div class="row heading">
+        {#key page}<h1 class="panel" tabindex="-1">{pages[page]}</h1>{/key}
+        {@render refreshButton()}
       </div>
-    </aside>
-    <main>
-      <header>
-        <h1>{pages[page]}</h1>
-        <button disabled={busy} onclick={() => save()}>
-          <Icon name="refresh" size={16} />{busy
-            ? t("Updating…")
-            : new Date(updated).toLocaleTimeString(locale.code)}
+    {/if}
+    {#if issued}
+      {#if page === issued.page}
+        {#key issued}<IssuedKey
+            secret={issued.value}
+            password={issued.page === 6}
+            dismiss={() => (issued = undefined)}
+          />{/key}
+      {:else}
+        <button class="primary" onclick={() => navigate(issued!.page)}>
+          {issued.page === 6 ? t("Password ready") : t("Key ready")} · {pages[
+            issued.page
+          ]}
         </button>
-      </header>
-      {#if error}<p role="alert">{message(error)}</p>{/if}
-      {#if issued}<section class="secret">
-          <div class="row">
-            <strong>
-              {issuedPassword
-                ? t("Save this password now. It appears once.")
-                : t("Save this key now. It appears once.")}
-            </strong><button onclick={() => (issued = "")}>
-              {t("Dismiss")}
-            </button>
-          </div>
-          <code>{issued}</code>
-        </section>{/if}
-      <fieldset disabled={busy}>
-        {#if page === 0}
-          <section class="summary">
-            <div class="row">
-              <h2>{data.team.name} · {t("Team requests today")}</h2>
-              <span>{t("Resets at 00:00 UTC")}</span>
-            </div>
-            <div class="count">
-              {data.team.used.toLocaleString(locale.code)}
-              <small>/ {data.team.daily.toLocaleString(locale.code)}</small>
-            </div>
-            <progress max={data.team.daily} value={data.team.used}></progress>
-            <div class="links">
-              <button onclick={() => navigate(1)}>
-                {t("Enabled providers")} · {data.providers.filter(
-                  (x) => x.enabled,
-                ).length}
-              </button>
-              <button onclick={() => navigate(2)}>
-                {t("Available models")} · {data.models.filter(
-                  (x) => x.available,
-                ).length}
-              </button>
-              <button onclick={() => navigate(3)}>
-                {t("Active keys")} · {data.keys.filter((x) => x.enabled).length}
-              </button>
-            </div>
-          </section>
-          {#if !data.providers.length || !data.models.length || !data.keys.length}
-            <div class="setup row">
-              <div>
-                <h2>
-                  {[
-                    "",
-                    t("Connect a provider"),
-                    t("Publish a model"),
-                    t("Issue a personal key"),
-                  ][next]}
-                </h2>
-                <p>
-                  {[
-                    "",
-                    t("Use an authorized API key and its HTTPS endpoint."),
-                    t("Use the exact model ID from your provider."),
-                    t("Create a key for each team member."),
-                  ][next]}
-                </p>
-              </div>
-              <button class="primary" onclick={() => navigate(next)}>
-                {pages[next]}<Icon name="chevron" size={16} />
-              </button>
-            </div>
-          {/if}
-          <div class="row">
-            <h2>{t("Recent requests")}</h2>
-            <button onclick={() => navigate(5)}>{t("View logs")}</button>
-          </div>
-          <Logs entries={data.logs.slice(0, 6)} />
-        {:else if page >= 1 && page <= 3}
-          {#if page === 1}<ChatGPT
+      {/if}
+    {/if}
+    {#if page === 0}
+      <div class="panel">
+        <Overview {data} {navigate} refresh={refreshButton} />
+      </div>
+    {/if}
+    <!-- Retain form controls and drafts across navigation and refreshes. -->
+    {#each kinds as kind, i}
+      {#if visited.has(i + 1)}
+        <fieldset class="panel" hidden={page !== i + 1} disabled={saving}>
+          {#if kind === "providers"}
+            <ChatGPT
               {token}
               accounts={data.chatgpt}
               {save}
-            />{/if}{#key page}<Resources
-              {data}
-              {save}
-              kind={page === 1 ? "providers" : page === 2 ? "models" : "keys"}
-            />{/key}
-        {:else if page === 4}
-          <h2>{t("Requests over seven days · UTC")}</h2>
-          {#each data.usage as day}
-            <div class="day">
-              <span>{day.date}</span><progress
-                max={Math.max(1, ...data.usage.map((d) => d.count))}
-                value={day.count}
-              ></progress><b>{day.count}</b><span>
-                {t("Failed")} · {day.errors}
-              </span>
-            </div>
-          {/each}
-          <h2>{t("Team limits")}</h2>
-          {#each data.teams as g}<div class="day">
-              <b>{g.name}</b><progress max={g.daily} value={g.used}
-              ></progress><span>{g.used} / {g.daily}</span>
-            </div>{/each}
-          <h2>{t("Personal limits today")}</h2>
-          {#each data.keys as k}<div class="day">
-              <span>{k.name} · {k.id}</span><progress
-                max={k.daily}
-                value={k.used}
-              ></progress><b>{k.used} / {k.daily}</b>
-            </div>{:else}<p>{t("No keys issued.")}</p>{/each}
-        {:else if page === 5}
-          <h2>{t("Last 100 requests")}</h2>
-          <Logs entries={data.logs} />
-        {:else if page === 7}
-          <Records {data} {save} />
-        {:else}
-          {@render passwordForm()}
-          <Teams {save} {data} />
-          <h2>{t("Client base URL")}</h2>
-          <code>{endpoint}</code>
-          <p>
-            {t(
-              "Use a personal key with this endpoint. Remote clients need the team’s HTTPS address.",
-            )}
-          </p>
-          <label>
-            {t("Color scheme")}<select
-              value={theme.theme}
-              onchange={(e) =>
-                theme.set(e.currentTarget.value as "system" | "light" | "dark")}
-            >
-              <option value="system">{t("System")}</option><option
-                value="light"
-              >
-                {t("Light")}
-              </option><option value="dark">{t("Dark")}</option>
-            </select>
-          </label>
-        {/if}
+              active={page === 1}
+            />
+          {/if}
+          <h2>{[t("Add provider"), t("Add model"), t("Issue key")][i]}</h2>
+          <Resources {data} {save} {kind} />
+        </fieldset>
+      {/if}
+    {/each}
+    {#if page === 4}
+      <div class="panel">
+        <h2>{t("Requests over seven days · UTC")}</h2>
+        {#each data.usage as day (day.date)}
+          <div class="day">
+            <span>{day.date}</span><Meter
+              label={day.date}
+              max={Math.max(1, ...data.usage.map((d) => d.count))}
+              value={day.count}
+            /><b>{day.count}</b><span>
+              {t("Failed")} · {day.errors}
+            </span>
+          </div>
+        {/each}
+        <h2>{t("Team limits")}</h2>
+        {#each data.teams as g (g.id)}<div class="day">
+            <b>{g.name}</b><Meter
+              label={g.name}
+              max={g.daily}
+              value={g.used}
+            /><span>{g.used} / {g.daily}</span>
+          </div>{/each}
+        <h2>{t("Personal limits today")}</h2>
+        {#each data.keys as k (k.id)}<div class="day">
+            <span>{k.name} · {k.id}</span><Meter
+              label={k.name}
+              max={k.daily}
+              value={k.used}
+            /><b>{k.used} / {k.daily}</b>
+          </div>{:else}<p>{t("No keys issued.")}</p>{/each}
+      </div>
+    {:else if page === 5}
+      <div class="panel">
+        <h2>{t("Last 100 requests")}</h2>
+        <Logs entries={data.logs} />
+      </div>
+    {/if}
+    {#if visited.has(7)}
+      <fieldset class="panel" hidden={page !== 7} disabled={saving}>
+        <Records {data} {save} />
       </fieldset>
-    </main>
-  </div>
+    {/if}
+    {#if visited.has(6)}
+      <fieldset class="panel settings" hidden={page !== 6} disabled={saving}>
+        {@render passwordForm()}
+        <Teams {save} {data} />
+        <h2>{t("Client base URL")}</h2>
+        <code>{endpoint}</code>
+        <p>
+          {t(
+            "Use a personal key with this endpoint. Remote clients need the team’s HTTPS address.",
+          )}
+        </p>
+        <label>
+          {t("Color scheme")}<select
+            value={theme.theme}
+            onchange={(e) =>
+              theme.set(e.currentTarget.value as "system" | "light" | "dark")}
+          >
+            <option value="system">{t("System")}</option><option value="light">
+              {t("Light")}
+            </option><option value="dark">{t("Dark")}</option>
+          </select>
+        </label>
+      </fieldset>
+    {/if}
+  </main>
 {/if}

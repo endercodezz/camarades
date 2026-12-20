@@ -2,6 +2,8 @@
   import { t } from "./i18n.svelte";
   import type { Entry } from "./api";
   import { formatDateTime } from "./format";
+  import { addedRows } from "./motion";
+  const highlight = addedRows();
   let { entries }: { entries: Entry[] } = $props();
 </script>
 
@@ -18,15 +20,22 @@
         </tr>
       </thead>
       <tbody>
-        {#each entries as e}
-          <tr>
-            <td>{formatDateTime(e.started)}</td><td>
+        {#each entries as e (e.id)}
+          <tr {@attach highlight}>
+            <td>{formatDateTime(e.started)}</td><td data-label={t("Key")}>
               {e.name} · {e.member}
-            </td><td><code>{e.model}</code></td><td>{e.endpoint}</td><td
+            </td><td data-label={t("Model")}><code>{e.model}</code></td><td
+              data-label={t("Endpoint")}
+            >
+              <code>{e.endpoint}</code>
+            </td><td
+              data-label={t("Status")}
               class={{ bad: (e.status ?? 0) >= 400 }}
             >
               {e.status ?? t("Unfinished")}
-            </td><td>{e.ms === null ? "—" : e.ms + " " + t("ms")}</td>
+            </td><td data-label={t("Duration")}>
+              {e.ms === null ? "—" : e.ms + " " + t("ms")}
+            </td>
           </tr>
         {/each}
       </tbody>

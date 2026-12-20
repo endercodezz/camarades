@@ -19,7 +19,7 @@ function applyMeta(theme: "light" | "dark") {
     'meta[name="theme-color"]',
   ) as HTMLMetaElement | null;
   if (meta) {
-    meta.content = theme === "dark" ? "#111318" : "#f8f9ff";
+    meta.content = theme === "dark" ? "#0d1117" : "#ffffff";
   }
 }
 

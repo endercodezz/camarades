@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { confirmAction } from "./Confirmation.svelte";
   import { t } from "./i18n.svelte";
   import type { Snapshot } from "./api";
   import Icon from "./Icon.svelte";
+  import { addedRows } from "./motion";
+  const highlight = addedRows();
   let {
     data,
     kind,
@@ -74,7 +77,11 @@
           placeholder={protocol === "openai"
             ? "https://api.openai.com/v1"
             : "https://api.anthropic.com/v1"}
+          pattern="[hH][tT][tT][pP][sS]://.+"
         />
+        <span class="hint">
+          {t("Use an authorized API key and its HTTPS endpoint.")}
+        </span>
       </label>
       <label>
         {t("Provider API key")}<input
@@ -123,6 +130,7 @@
           min="1"
           bind:value={daily}
         />
+        <span class="hint">{t("Set a positive daily request limit")}</span>
       </label>
     {/if}
     <button class="primary">
@@ -146,9 +154,13 @@
       </thead>
       <tbody>
         {#each data[kind] as item (item.id)}
-          <tr>
+          <tr {@attach highlight}>
             <td>
-              {item.name}{#if "team" in item}<br /><small class="detail">
+              {#if "upstream" in item}<code>
+                  {item.name}
+                </code>{:else}{item.name}{/if}{#if "team" in item}<br /><small
+                  class="detail"
+                >
                   {data.teams.find((g) => g.id === item.team)?.name} · {"account" in
                   item
                     ? data.accounts.find((a) => a.id === item.account)?.name
@@ -156,7 +168,9 @@
                 </small>{/if}{#if kind === "keys"}
                 · {item.id}{/if}
             </td>
-            <td>
+            <td
+              data-label={"daily" in item ? t("Today / limit") : t("Endpoint")}
+            >
               {#if "daily" in item}
                 <form
                   class="limit"
@@ -177,14 +191,25 @@
                     required
                   /><button>{t("Save")}</button>
                 </form>
-              {:else}{item.protocol} · {item.base}{/if}
+              {:else}{item.protocol} · <code>{item.base}</code>{/if}
             </td>
             <td>
-              {!item.enabled
-                ? t("Disabled")
-                : "available" in item && !item.available
-                  ? t("Provider off")
-                  : t("Enabled")}
+              <span
+                class={[
+                  "status",
+                  {
+                    enabled:
+                      item.enabled &&
+                      (!("available" in item) || item.available),
+                  },
+                ]}
+              >
+                {!item.enabled
+                  ? t("Disabled")
+                  : "available" in item && !item.available
+                    ? t("Provider off")
+                    : t("Enabled")}
+              </span>
             </td>
             <td>
               <div class="actions">
@@ -198,8 +223,10 @@
                 </button>
                 {#if kind !== "keys"}<button
                     aria-label={t("Remove") + " " + item.name}
-                    onclick={() => {
-                      if (confirm(t("Remove") + " " + item.name + "?"))
+                    onclick={async () => {
+                      if (
+                        await confirmAction(t("Remove") + " " + item.name + "?")
+                      )
                         save(kind + "/" + item.id, "DELETE");
                     }}
                   >

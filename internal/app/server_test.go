@@ -286,4 +286,6 @@ func TestGateway(t *testing.T) {
 	call("GET", "/v1/models", k.Key, "", 401)
 	call("PATCH", "/admin/keys/1", "admin", `{"enabled":false}`, 204)
 	call("GET", "/v1/models", k.Key, "", 401)
+	call("PATCH", "/admin/team/1", "admin", `{"daily":100}`, 204)
+	testCodexRoute(t, db, call)
 }

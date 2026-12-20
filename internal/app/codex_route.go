@@ -1,0 +1,199 @@
+package app
+
+import (
+	"bytes"
+	"camarades/internal/codex"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// The backend itself failed. Trying another account could repeat the request.
+var unreachable = errors.New("ChatGPT unreachable")
+
+type codexAccount struct {
+	id     int
+	name   string
+	sealed []byte
+}
+
+// Publish the shared Codex provider once an account exists. Models stay explicit.
+const codexProvider = `INSERT INTO providers(name,base,protocol,secret)
+ VALUES('ChatGPT Codex','https://chatgpt.com/backend-api/codex','codex','') ON CONFLICT DO NOTHING`
+
+func (g *gateway) codexAccounts(ctx context.Context) ([]codexAccount, error) {
+	rows, err := g.db.Query(ctx, "SELECT id,name,sealed FROM chatgpt_accounts WHERE enabled AND (blocked_until IS NULL OR blocked_until<=now()) ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []codexAccount
+	for rows.Next() {
+		var a codexAccount
+		if err = rows.Scan(&a.id, &a.name, &a.sealed); err != nil {
+			return nil, err
+		}
+		list = append(list, a)
+	}
+	return list, rows.Err()
+}
+
+func (g *gateway) skipCodex(id int, until time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if _, err := g.db.Exec(ctx, "UPDATE chatgpt_accounts SET blocked_until=$1 WHERE id=$2", until, id); err != nil {
+		log.Print("could not pause ChatGPT account ", id)
+	}
+}
+
+// refreshAccount rotates tokens through the official CLI. A refresh token works
+// once, so runs are serialized and the result is saved even if the client left.
+func (g *gateway) refreshAccount(ctx context.Context, a *codexAccount) error {
+	select {
+	case g.refreshSlot <- struct{}{}:
+		defer func() { <-g.refreshSlot }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	var current []byte
+	if err := g.db.QueryRow(ctx, "SELECT sealed FROM chatgpt_accounts WHERE id=$1", a.id).Scan(&current); err != nil {
+		return err
+	}
+	if !bytes.Equal(current, a.sealed) {
+		a.sealed = current
+		return nil
+	}
+	raw, err := g.vault.Open(nil, nil, current, []byte("codex:"+a.name))
+	if err != nil {
+		return err
+	}
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+	defer cancel()
+	result, err := g.renewCodex(work, raw)
+	if err != nil {
+		return err
+	}
+	sealed := g.vault.Seal(nil, nil, result.Cache, []byte("codex:"+a.name))
+	save, stop := context.WithTimeout(context.Background(), 4*time.Second)
+	defer stop()
+	if _, err = g.db.Exec(save, "UPDATE chatgpt_accounts SET sealed=$1,limits=coalesce($2,limits),checked=now() WHERE id=$3", sealed, result.Limits, a.id); err != nil {
+		return err
+	}
+	a.sealed = sealed
+	return nil
+}
+
+func (g *gateway) askCodex(ctx context.Context, a *codexAccount, url string, body []byte) (*http.Response, error) {
+	var token, workspace string
+	for attempt := 0; ; attempt++ {
+		raw, err := g.vault.Open(nil, nil, a.sealed, []byte("codex:"+a.name))
+		if err != nil {
+			return nil, err
+		}
+		var expires time.Time
+		if token, workspace, expires, err = codex.Session(raw); err != nil {
+			return nil, err
+		}
+		if attempt == 0 && !expires.IsZero() && time.Until(expires) < 2*time.Minute {
+			if err = g.refreshAccount(ctx, a); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("ChatGPT-Account-Id", workspace)
+		req.Header.Set("OpenAI-Beta", "responses=experimental")
+		req.Header.Set("Originator", "camarades")
+		req.Header.Set("User-Agent", "camarades")
+		resp, err := g.client.Do(req)
+		if err != nil {
+			return nil, unreachable
+		}
+		if resp.StatusCode != 401 || attempt > 0 {
+			return resp, nil
+		}
+		resp.Body.Close()
+		if err = g.refreshAccount(ctx, a); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// relayCodex walks the accounts in order. It moves on only before any byte has
+// reached the client and only when an account is out of quota or signed out.
+func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string, body []byte, stream bool) int {
+	accounts, err := g.codexAccounts(r.Context())
+	if err != nil {
+		fail(w, 503, "Database unavailable")
+		return 503
+	}
+	for i := range accounts {
+		a := &accounts[i]
+		resp, err := g.askCodex(r.Context(), a, base+"/responses", body)
+		if r.Context().Err() != nil {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			return 499
+		}
+		if errors.Is(err, unreachable) {
+			fail(w, 502, "Provider unavailable")
+			return 502
+		}
+		if err != nil {
+			log.Print("ChatGPT account unavailable ", a.id)
+			g.skipCodex(a.id, time.Now().Add(time.Minute))
+			continue
+		}
+		switch resp.StatusCode {
+		case 429:
+			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			g.skipCodex(a.id, codex.Blocked(detail, time.Duration(min(max(seconds, 0), 1<<31-1))*time.Second, time.Now()))
+			continue
+		case 401, 402, 403:
+			resp.Body.Close()
+			g.skipCodex(a.id, time.Now().Add(5*time.Minute))
+			continue
+		}
+		defer resp.Body.Close()
+		if stream || resp.StatusCode >= 300 {
+			if resp.StatusCode < 300 {
+				resp.Header.Set("Content-Type", "text/event-stream")
+			}
+			return g.pass(w, resp)
+		}
+		data, err := codex.Collect(resp.Body)
+		if err != nil {
+			fail(w, 502, "Provider unavailable")
+			return 502
+		}
+		send(w, 200, json.RawMessage(data))
+		return 200
+	}
+	var total int
+	var wait *int64
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	if g.db.QueryRow(ctx, "SELECT count(*),ceil(extract(epoch FROM min(blocked_until)-now()))::bigint FROM chatgpt_accounts WHERE enabled").Scan(&total, &wait) != nil || total == 0 {
+		fail(w, 503, "No ChatGPT account available")
+		return 503
+	}
+	if wait != nil {
+		w.Header().Set("Retry-After", strconv.FormatInt(max(*wait, 1), 10))
+	}
+	fail(w, 429, "All ChatGPT accounts are paused")
+	return 429
+}

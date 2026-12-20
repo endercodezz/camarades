@@ -23,8 +23,9 @@ const ru = {
   "Search by name": "Поиск по имени",
   "Remove permanently": "Удалить безвозвратно",
   "No records": "Записей нет",
-  "Only the administrator can check Codex limits. These accounts are not shared with team API keys.":
-    "Лимиты Codex видит только администратор. API-ключи команды не дают доступа к этим аккаунтам.",
+  "Publish a model on the ChatGPT Codex provider to use these accounts with team API keys. Accounts are used from top to bottom. When one reaches its limit, requests move to the next.":
+    "Чтобы использовать эти аккаунты с API-ключами команды, опубликуйте модель у провайдера ChatGPT Codex. Аккаунты работают сверху вниз. Когда лимит одного исчерпан, запросы идут через следующий.",
+  "Paused until": "Пауза до",
   "Account label": "Название аккаунта",
   "Enter an account label": "Укажите название аккаунта",
   Cancel: "Отменить",

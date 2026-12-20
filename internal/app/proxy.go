@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"camarades/internal/codex"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,7 +88,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	var sealed []byte
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	err = g.db.QueryRow(ctx, `SELECT base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND p.protocol=$2 AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id).Scan(&base, &sealed, &upstream)
+	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4)) AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses").Scan(&protocol, &base, &sealed, &upstream)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
@@ -99,6 +100,15 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	if upstream != "" {
 		payload["model"], _ = json.Marshal(upstream)
 		body, _ = json.Marshal(payload)
+	}
+	if protocol == "codex" {
+		body, stream, err := codex.Prepare(payload)
+		if err != nil {
+			fail(w, 400, "Invalid request")
+			return
+		}
+		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayCodex(w, r, base, body, stream) })
+		return
 	}
 	token, err := g.vault.Open(nil, nil, sealed, []byte(protocol+" "+base))
 	if err != nil {
@@ -124,6 +134,11 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	} else {
 		req.Header.Set("Authorization", "Bearer "+string(token))
 	}
+	g.account(ctx, cancel, w, id, model, path, func() int { return g.relay(w, req) })
+}
+
+// account charges the quotas once, runs the exchange and records its outcome.
+func (g *gateway) account(ctx context.Context, cancel context.CancelFunc, w http.ResponseWriter, id int, model, path string, run func() int) {
 	event, err := g.reserve(ctx, id, model, path)
 	if errors.Is(err, exhausted) {
 		fail(w, 429, "Daily request quota reached")
@@ -135,7 +150,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	cancel()
 	start := time.Now()
-	status := g.relay(w, req)
+	status := run()
 	cleanup, stop := context.WithTimeout(context.Background(), 4*time.Second)
 	defer stop()
 	if _, err = g.db.Exec(cleanup, "UPDATE requests SET status=$1,ms=$2 WHERE id=$3", status, time.Since(start).Milliseconds(), event); err != nil {
@@ -150,6 +165,10 @@ func (g *gateway) relay(w http.ResponseWriter, req *http.Request) int {
 		return 502
 	}
 	defer resp.Body.Close()
+	return g.pass(w, resp)
+}
+
+func (g *gateway) pass(w http.ResponseWriter, resp *http.Response) int {
 	if resp.StatusCode >= 300 {
 		code := resp.StatusCode
 		if code < 400 {

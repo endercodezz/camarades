@@ -123,6 +123,18 @@ func (c *rpc) login(show func(Prompt) error) error {
 
 // Run starts a device login when raw is nil, otherwise it checks an existing cache.
 func Run(ctx context.Context, raw []byte, show func(Prompt) error) (Result, error) {
+	return run(ctx, raw, show, false)
+}
+
+// Renew rotates the tokens of an existing cache.
+func Renew(ctx context.Context, raw []byte) (Result, error) {
+	if raw == nil {
+		return Result{}, Invalid
+	}
+	return run(ctx, raw, nil, true)
+}
+
+func run(ctx context.Context, raw []byte, show func(Prompt) error, renew bool) (Result, error) {
 	var result Result
 	home, err := os.MkdirTemp("", "camarades-codex-*")
 	if err != nil {
@@ -169,7 +181,7 @@ func Run(ctx context.Context, raw []byte, show func(Prompt) error) (Result, erro
 		}
 	}
 	var info struct{ Account *struct{ Type string } }
-	if c.call(3, "account/read", map[string]bool{"refreshToken": false}, &info) != nil || info.Account == nil || info.Account.Type != "chatgpt" {
+	if c.call(3, "account/read", map[string]bool{"refreshToken": renew}, &info) != nil || info.Account == nil || info.Account.Type != "chatgpt" {
 		return result, Invalid
 	}
 	var usage struct{ RateLimits *Limits }

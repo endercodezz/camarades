@@ -14,9 +14,13 @@ import (
 // Serialize CLI runs per gateway to bound resource use and prevent simultaneous
 // refreshes of one local credential. The request owns the subprocess lifetime.
 func (g *gateway) chatgpt(w http.ResponseWriter, r *http.Request) {
+	slot := g.codexSlot
+	if r.PathValue("id") != "" {
+		slot = g.refreshSlot
+	}
 	select {
-	case g.codexSlot <- struct{}{}:
-		defer func() { <-g.codexSlot }()
+	case slot <- struct{}{}:
+		defer func() { <-slot }()
 	default:
 		fail(w, 429, "Try again later")
 		return
@@ -95,13 +99,33 @@ func (g *gateway) chatgpt(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		err = g.db.QueryRow(ctx, "INSERT INTO chatgpt_accounts(name,sealed,limits) VALUES($1,$2,$3) RETURNING id", name, sealed, result.Limits).Scan(&id)
 	} else {
-		err = g.db.QueryRow(ctx, "UPDATE chatgpt_accounts SET sealed=$1,limits=$2,checked=now() WHERE id=$3 AND sealed=$4 RETURNING id", sealed, result.Limits, id, previous).Scan(&id)
+		err = g.db.QueryRow(ctx, "UPDATE chatgpt_accounts SET sealed=$1,limits=$2,checked=now(),blocked_until=NULL WHERE id=$3 AND sealed=$4 RETURNING id", sealed, result.Limits, id, previous).Scan(&id)
+	}
+	if err == nil {
+		_, err = g.db.Exec(ctx, codexProvider)
 	}
 	if err != nil {
 		_ = enc.Encode(map[string]string{"failure": "Database operation failed"})
 		return
 	}
 	_ = enc.Encode(map[string]int{"id": id})
+}
+
+func (g *gateway) toggleChatGPT(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		fail(w, 400, "Invalid ID")
+		return
+	}
+	v, ok := decode(w, r)
+	if !ok {
+		return
+	}
+	if v.Enabled == nil {
+		fail(w, 400, "Missing or unsupported setting")
+		return
+	}
+	g.change(w, r, "UPDATE chatgpt_accounts SET enabled=$1 WHERE id=$2", *v.Enabled, id)
 }
 
 func (g *gateway) deleteChatGPT(w http.ResponseWriter, r *http.Request) {

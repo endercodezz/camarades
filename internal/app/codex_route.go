@@ -173,7 +173,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			if resp.StatusCode < 300 {
 				resp.Header.Set("Content-Type", "text/event-stream")
 			}
-			return g.pass(w, resp)
+			return g.pass(r.Context(), w, resp)
 		}
 		data, err := codex.Collect(resp.Body)
 		if err != nil {

@@ -8,7 +8,10 @@ import (
 	"errors"
 	"io"
 	"log"
+	"mime"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +20,7 @@ import (
 
 var exhausted = errors.New("daily quota reached")
 
-// Both counters and the audit row commit together. Never hold locks during inference.
+// All three counters and the audit row commit together. Never hold locks during inference.
 func (g *gateway) reserve(ctx context.Context, id int, model, path string) (int64, error) {
 	var event int64
 	var team int
@@ -137,10 +140,16 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	g.account(ctx, cancel, w, id, model, path, func() int { return g.relay(w, req) })
 }
 
+func quotaRetryAfter(now time.Time) string {
+	// Unix seconds round down, so the remaining interval rounds up.
+	return strconv.FormatInt(86400-now.Unix()%86400, 10)
+}
+
 // account charges the quotas once, runs the exchange and records its outcome.
 func (g *gateway) account(ctx context.Context, cancel context.CancelFunc, w http.ResponseWriter, id int, model, path string, run func() int) {
 	event, err := g.reserve(ctx, id, model, path)
 	if errors.Is(err, exhausted) {
+		w.Header().Set("Retry-After", quotaRetryAfter(time.Now()))
 		fail(w, 429, "Daily request quota reached")
 		return
 	}
@@ -158,17 +167,34 @@ func (g *gateway) account(ctx context.Context, cancel context.CancelFunc, w http
 	}
 }
 
+func exchangeStatus(ctx context.Context, err error) int {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return 499
+	}
+	var networkErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkErr) && networkErr.Timeout()) {
+		return http.StatusGatewayTimeout
+	}
+	return http.StatusBadGateway
+}
+
 func (g *gateway) relay(w http.ResponseWriter, req *http.Request) int {
 	resp, err := g.client.Do(req)
 	if err != nil {
-		fail(w, 502, "Provider unavailable")
-		return 502
+		status := exchangeStatus(req.Context(), err)
+		switch status {
+		case http.StatusGatewayTimeout:
+			fail(w, status, "Provider timed out")
+		case http.StatusBadGateway:
+			fail(w, status, "Provider unavailable")
+		}
+		return status
 	}
 	defer resp.Body.Close()
-	return g.pass(w, resp)
+	return g.pass(req.Context(), w, resp)
 }
 
-func (g *gateway) pass(w http.ResponseWriter, resp *http.Response) int {
+func (g *gateway) pass(ctx context.Context, w http.ResponseWriter, resp *http.Response) int {
 	if resp.StatusCode >= 300 {
 		code := resp.StatusCode
 		if code < 400 {
@@ -180,7 +206,8 @@ func (g *gateway) pass(w http.ResponseWriter, resp *http.Response) int {
 		fail(w, code, "Provider rejected request")
 		return code
 	}
-	stream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	stream := err == nil && mediaType == "text/event-stream"
 	w.Header().Set("Content-Type", "application/json")
 	if stream {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -202,7 +229,7 @@ func (g *gateway) pass(w http.ResponseWriter, resp *http.Response) int {
 			return resp.StatusCode
 		}
 		if err != nil {
-			return 502
+			return exchangeStatus(ctx, err)
 		}
 	}
 }

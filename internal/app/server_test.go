@@ -40,7 +40,7 @@ func TestProviderURL(t *testing.T) {
 func TestStreaming(t *testing.T) {
 	release := make(chan struct{})
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Content-Type", "Text/Event-Stream; charset=utf-8")
 		fmt.Fprint(w, "data: 1\n\n")
 		w.(http.Flusher).Flush()
 		select {
@@ -63,6 +63,9 @@ func TestStreaming(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	if resp.Header.Get("Content-Type") != "text/event-stream" || resp.Header.Get("X-Accel-Buffering") != "no" {
+		t.Error("missing SSE headers")
+	}
 	b := make([]byte, 9)
 	if _, err = io.ReadFull(resp.Body, b); err != nil || string(b) != "data: 1\n\n" {
 		t.Fatal(err)
@@ -101,6 +104,9 @@ func TestGateway(t *testing.T) {
 		r.Header.Set("Cookie", "private")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
+		if w.Code == 429 && strings.Contains(w.Body.String(), "Daily request quota reached") && w.Header().Get("Retry-After") == "" {
+			t.Error("missing quota reset interval")
+		}
 		if w.Code != status {
 			t.Errorf("%s got %d want %d: %s", path, w.Code, status, w.Body.String())
 		}
@@ -143,6 +149,31 @@ func TestGateway(t *testing.T) {
 		}
 	}
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"isolated"}`, 404)
+	type balance struct{ Remaining int }
+	checkRemaining := func(team, key, model int) {
+		t.Helper()
+		var me struct {
+			Team         balance
+			Keys, Models []balance
+		}
+		body := call("GET", "/me", session.Token, "", 200)
+		if json.Unmarshal([]byte(body), &me) != nil || len(me.Keys) != 1 || len(me.Models) != 1 ||
+			me.Team.Remaining != team || me.Keys[0].Remaining != key || me.Models[0].Remaining != model {
+			t.Fatalf("unexpected remaining quotas: %+v", me)
+		}
+	}
+	if _, err := db.Exec(t.Context(), `UPDATE team SET used=2 WHERE id=1;
+UPDATE api_keys SET used=daily+1 WHERE id=1;
+UPDATE models SET used=3 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	checkRemaining(998, 0, 997)
+	if _, err := db.Exec(t.Context(), `UPDATE team SET day=current_date-1 WHERE id=1;
+UPDATE api_keys SET day=current_date-1 WHERE id=1;
+UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	checkRemaining(1000, 20, 1000)
 	call("POST", "/auth/logout", session.Token, "", 204)
 	call("GET", "/me", session.Token, "", 401)
 	call("PATCH", "/admin/team/1", "admin", `{"daily":5}`, 204)

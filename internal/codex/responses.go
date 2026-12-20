@@ -136,3 +136,56 @@ func Blocked(body []byte, retryAfter time.Duration, now time.Time) time.Time {
 	}
 	return until
 }
+
+// Peek reads the start of an event stream until the first event that is not
+// bookkeeping. It returns the bytes read, to be replayed to the client, and the
+// error object when the stream failed before producing anything.
+func Peek(r io.Reader) (head, failure []byte, err error) {
+	in := bufio.NewReader(r)
+	var buf bytes.Buffer
+	for buf.Len() < 1<<20 {
+		line, err := in.ReadBytes('\n')
+		buf.Write(line)
+		if data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:")); ok {
+			var event struct {
+				Type     string
+				Error    json.RawMessage
+				Code     string
+				Message  string
+				Response struct{ Error json.RawMessage }
+			}
+			if json.Unmarshal(data, &event) == nil && event.Type != "response.created" && event.Type != "response.in_progress" {
+				switch event.Type {
+				case "response.failed":
+					failure, _ = json.Marshal(map[string]json.RawMessage{"error": event.Response.Error})
+				case "error":
+					failure = event.Error
+					if len(failure) == 0 {
+						failure, _ = json.Marshal(map[string]string{"code": event.Code, "message": event.Message})
+					}
+					failure, _ = json.Marshal(map[string]json.RawMessage{"error": failure})
+				}
+				return buf.Bytes(), failure, nil
+			}
+		}
+		if err == io.EOF {
+			return buf.Bytes(), nil, nil
+		}
+		if err != nil {
+			return buf.Bytes(), nil, err
+		}
+	}
+	return buf.Bytes(), nil, nil
+}
+
+// LimitReached tells whether a failure means this account is out of quota.
+func LimitReached(failure []byte) bool {
+	var e struct {
+		Error struct{ Code, Type string }
+	}
+	if json.Unmarshal(failure, &e) != nil {
+		return false
+	}
+	kind := strings.ToLower(e.Error.Code + " " + e.Error.Type)
+	return strings.Contains(kind, "rate_limit") || strings.Contains(kind, "usage_limit") || strings.Contains(kind, "quota")
+}

@@ -86,3 +86,33 @@ func TestBlocked(t *testing.T) {
 		}
 	}
 }
+
+func TestPeek(t *testing.T) {
+	const created = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{}}\n\n"
+	ok := created + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\ndata: {\"type\":\"response.completed\"}\n\n"
+	head, failure, err := Peek(strings.NewReader(ok))
+	if err != nil || failure != nil || !strings.HasPrefix(ok, string(head)) || !strings.Contains(string(head), "delta") || strings.Contains(string(head), "completed") {
+		t.Fatalf("%q %s %v", head, failure, err)
+	}
+	for _, tt := range []struct {
+		stream string
+		limit  bool
+	}{
+		{created + `data: {"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded","resets_at":1800003600}}}` + "\n\n", true},
+		{`data: {"type":"error","code":"usage_limit_reached","message":"x"}` + "\n\n", true},
+		{`data: {"type":"error","error":{"type":"insufficient_quota"}}` + "\n\n", true},
+		{`data: {"type":"response.failed","response":{"error":{"code":"server_error"}}}` + "\n\n", false},
+	} {
+		_, failure, err := Peek(strings.NewReader(tt.stream))
+		if err != nil || failure == nil || LimitReached(failure) != tt.limit {
+			t.Errorf("%s: %s", tt.stream, failure)
+		}
+	}
+	_, failure, _ = Peek(strings.NewReader(created + `data: {"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded","resets_at":1800003600}}}` + "\n\n"))
+	if got := Blocked(failure, 0, time.Unix(1_800_000_000, 0)); got.Unix() != 1800003600 {
+		t.Fatal("reset time lost: ", got)
+	}
+	if head, failure, err = Peek(strings.NewReader(created)); err != nil || failure != nil || string(head) != created {
+		t.Fatal("short stream not replayed")
+	}
+}

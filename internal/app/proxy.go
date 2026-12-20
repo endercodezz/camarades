@@ -91,7 +91,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	var sealed []byte
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4)) AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses").Scan(&protocol, &base, &sealed, &upstream)
+	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4)) AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
@@ -105,12 +105,18 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		body, _ = json.Marshal(payload)
 	}
 	if protocol == "codex" {
-		body, stream, err := codex.Prepare(payload)
+		reply := codexReply{chat: path == "/chat/completions", model: model}
+		var body []byte
+		if reply.chat {
+			body, reply.ChatOptions, err = codex.ChatRequest(payload)
+		} else {
+			body, reply.Stream, err = codex.Prepare(payload)
+		}
 		if err != nil {
 			fail(w, 400, "Invalid request")
 			return
 		}
-		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayCodex(w, r, base, body, stream) })
+		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayCodex(w, r, base, body, reply) })
 		return
 	}
 	token, err := g.vault.Open(nil, nil, sealed, []byte(protocol+" "+base))

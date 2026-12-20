@@ -18,7 +18,7 @@ services:
 
   db:
     logging: *logs
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     depends_on:
       init:

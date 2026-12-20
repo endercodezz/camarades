@@ -1,7 +1,7 @@
 name: camarades-tests
 services:
   fixture:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     tmpfs: [/var/lib/postgresql/data]
     environment:
       POSTGRES_USER: camarades

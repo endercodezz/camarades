@@ -1,0 +1,189 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var exhausted = errors.New("daily quota reached")
+
+// Both counters and the audit row commit together. Never hold locks during inference.
+func (g *gateway) reserve(ctx context.Context, id int, model, path string) (int64, error) {
+	var event int64
+	var team int
+	err := g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE api_keys SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
+ WHERE id=$1 AND enabled AND (account IS NULL OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=api_keys.account AND a.enabled)) AND (day<>current_date OR used<daily) RETURNING team_id`, id).Scan(&team)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return exhausted
+		}
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE team SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
+ WHERE id=$1 AND (day<>current_date OR used<daily)`, team)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return exhausted
+		}
+		tag, err = tx.Exec(ctx, `UPDATE models SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
+WHERE team_id=$1 AND name=$2 AND enabled AND (day<>current_date OR used<daily)`, team, model)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return exhausted
+		}
+		return tx.QueryRow(ctx, "INSERT INTO requests(member,model,endpoint) VALUES($1,$2,$3) RETURNING id", id, model, path).Scan(&event)
+	})
+	return event, err
+}
+
+func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
+	id := g.member(w, r)
+	if id == 0 {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err != nil {
+		fail(w, 413, "Cannot read request (8 MiB maximum)")
+		return
+	}
+	var payload map[string]json.RawMessage
+	var model string
+	if json.Unmarshal(body, &payload) != nil || json.Unmarshal(payload["model"], &model) != nil || !modelID.MatchString(model) {
+		fail(w, 400, "Invalid model or JSON")
+		return
+	}
+	for k := range payload {
+		if k != "model" && strings.EqualFold(k, "model") {
+			fail(w, 400, "Ambiguous model")
+			return
+		}
+	}
+	// Re-encode the envelope so duplicate keys cannot select another upstream model.
+	body, err = json.Marshal(payload)
+	if err != nil {
+		fail(w, 400, "Invalid request")
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/v1")
+	protocol := "openai"
+	if strings.HasPrefix(path, "/messages") {
+		protocol = "anthropic"
+	}
+	var base, upstream string
+	var sealed []byte
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	err = g.db.QueryRow(ctx, `SELECT base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND p.protocol=$2 AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id).Scan(&base, &sealed, &upstream)
+	if errors.Is(err, pgx.ErrNoRows) {
+		fail(w, 404, "Model unavailable for this endpoint")
+		return
+	}
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	if upstream != "" {
+		payload["model"], _ = json.Marshal(upstream)
+		body, _ = json.Marshal(payload)
+	}
+	token, err := g.vault.Open(nil, nil, sealed, []byte(protocol+" "+base))
+	if err != nil {
+		fail(w, 503, "Provider credentials unavailable")
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), "POST", base+path, bytes.NewReader(body))
+	if err != nil {
+		fail(w, 500, "Invalid provider URL")
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if protocol == "anthropic" {
+		req.Header.Set("X-Api-Key", string(token))
+		version := r.Header.Get("Anthropic-Version")
+		if version == "" {
+			version = "2023-06-01"
+		}
+		req.Header.Set("Anthropic-Version", version)
+		if beta := r.Header.Get("Anthropic-Beta"); beta != "" {
+			req.Header.Set("Anthropic-Beta", beta)
+		}
+	} else {
+		req.Header.Set("Authorization", "Bearer "+string(token))
+	}
+	event, err := g.reserve(ctx, id, model, path)
+	if errors.Is(err, exhausted) {
+		fail(w, 429, "Daily request quota reached")
+		return
+	}
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	cancel()
+	start := time.Now()
+	status := g.relay(w, req)
+	cleanup, stop := context.WithTimeout(context.Background(), 4*time.Second)
+	defer stop()
+	if _, err = g.db.Exec(cleanup, "UPDATE requests SET status=$1,ms=$2 WHERE id=$3", status, time.Since(start).Milliseconds(), event); err != nil {
+		log.Print("could not finalize request ", event)
+	}
+}
+
+func (g *gateway) relay(w http.ResponseWriter, req *http.Request) int {
+	resp, err := g.client.Do(req)
+	if err != nil {
+		fail(w, 502, "Provider unavailable")
+		return 502
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		code := resp.StatusCode
+		if code < 400 {
+			code = 502
+		}
+		if retry := resp.Header.Get("Retry-After"); retry != "" {
+			w.Header().Set("Retry-After", retry)
+		}
+		fail(w, code, "Provider rejected request")
+		return code
+	}
+	stream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	w.Header().Set("Content-Type", "application/json")
+	if stream {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("X-Accel-Buffering", "no")
+	}
+	w.WriteHeader(resp.StatusCode)
+	buf := make([]byte, 32768)
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return 499
+			}
+			if stream && http.NewResponseController(w).Flush() != nil {
+				return 499
+			}
+		}
+		if err == io.EOF {
+			return resp.StatusCode
+		}
+		if err != nil {
+			return 502
+		}
+	}
+}

@@ -1,0 +1,62 @@
+name: camarades
+services:
+  init:
+    image: alpine:3.23
+    network_mode: none
+    read_only: true
+    volumes:
+      - ./bootstrap.sh:/bootstrap.sh:ro
+      - secrets:/appkeys
+      - dbkey:/dbkey
+    command: ["sh", "/bootstrap.sh"]
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: camarades
+      POSTGRES_PASSWORD_FILE: /run/dbkey/rootpassword
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - ./database.sh:/docker-entrypoint-initdb.d/01-role.sh:ro
+      - pgdata:/var/lib/postgresql/data
+      - dbkey:/run/dbkey:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "camarades", "-d", "camarades"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    image: camarades:local
+    pull_policy: build
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-8080}:8080"
+    environment:
+      HTTP_ADDR: "0.0.0.0:8080"
+      POSTGRES_HOST: db
+      UI_DIR: "${UI_DIR-/ui}"
+    volumes:
+      - secrets:/run/camarades:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+volumes:
+  pgdata:
+  secrets:
+  dbkey:

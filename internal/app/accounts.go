@@ -1,0 +1,145 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/argon2"
+)
+
+// Bound memory even when multiple password requests arrive together.
+var hashing = make(chan struct{}, 2)
+
+func passwordHash(w http.ResponseWriter, password string, salt []byte) []byte {
+	select {
+	case hashing <- struct{}{}:
+		defer func() { <-hashing }()
+	default:
+		fail(w, 429, "Try again later")
+		return nil
+	}
+	return argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
+}
+
+func (g *gateway) createAccount(w http.ResponseWriter, r *http.Request, v input) {
+	if utf8.RuneCountInString(v.Password) < 12 || len(v.Password) > 1024 || (v.Role != "admin" && v.Role != "user") {
+		fail(w, 400, "Check role and password length")
+		return
+	}
+	var salt [16]byte
+	rand.Read(salt[:])
+	hash := passwordHash(w, v.Password, salt[:])
+	if hash == nil {
+		return
+	}
+	var id int
+	err := g.db.QueryRow(r.Context(), `INSERT INTO accounts(name,team_id,role,salt,password_hash)
+ VALUES($1,$2,$3,$4,$5) RETURNING id`, v.Name, v.Team, v.Role, salt[:], hash).Scan(&id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	send(w, 201, map[string]int{"id": id})
+}
+
+func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	v, ok := decode(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	var id int
+	var role string
+	var salt, want []byte
+	err := g.db.QueryRow(ctx, `SELECT id,role,salt,password_hash FROM accounts
+ WHERE name=$1 AND enabled AND (blocked_until IS NULL OR blocked_until<=now())`, v.Name).Scan(&id, &role, &salt, &want)
+	if err != nil {
+		salt = make([]byte, 16)
+	}
+	hash := passwordHash(w, v.Password, salt)
+	if hash == nil {
+		return
+	}
+	if err != nil || subtle.ConstantTimeCompare(hash, want) != 1 {
+		if err == nil {
+			_, _ = g.db.Exec(ctx, `UPDATE accounts SET failures=(failures+1)%5,
+ blocked_until=CASE WHEN failures>=4 THEN now()+interval '5 minutes' ELSE blocked_until END WHERE id=$1`, id)
+		}
+		fail(w, 401, "Invalid login or password")
+		return
+	}
+	var b [32]byte
+	rand.Read(b[:])
+	token := "cm-session-" + hex.EncodeToString(b[:])
+	tag, err := g.db.Exec(ctx, `WITH expired AS (DELETE FROM sessions WHERE expires<=now()),
+ success AS (UPDATE accounts SET failures=0,blocked_until=NULL WHERE id=$1 AND enabled AND password_hash=$3 RETURNING id)
+ INSERT INTO sessions(account,digest) SELECT id,$2 FROM success`, id, digest(token), want)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		fail(w, 401, "Invalid login or password")
+		return
+	}
+	send(w, 200, map[string]string{"role": role, "token": token})
+}
+
+func sessionToken(r *http.Request) string {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || !strings.HasPrefix(token, "cm-session-") {
+		return ""
+	}
+	return token
+}
+
+func (g *gateway) sessionAdmin(r *http.Request) bool {
+	token := sessionToken(r)
+	if token == "" {
+		return false
+	}
+	var allowed bool
+	err := g.db.QueryRow(r.Context(), `SELECT a.role='admin' FROM sessions s JOIN accounts a ON a.id=s.account
+ WHERE s.digest=$1 AND s.expires>now() AND a.enabled`, digest(token)).Scan(&allowed)
+	return err == nil && allowed
+}
+func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
+	_, err := g.db.Exec(r.Context(), "DELETE FROM sessions WHERE digest=$1", digest(sessionToken(r)))
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (g *gateway) editAccount(w http.ResponseWriter, r *http.Request, id int, v input) {
+	if v.Password != "" {
+		if utf8.RuneCountInString(v.Password) < 12 || len(v.Password) > 1024 {
+			fail(w, 400, "Check role and password length")
+			return
+		}
+		var salt [16]byte
+		rand.Read(salt[:])
+		hash := passwordHash(w, v.Password, salt[:])
+		if hash == nil {
+			return
+		}
+		g.change(w, r, `WITH revoked AS (DELETE FROM sessions WHERE account=$1)
+ UPDATE accounts SET password_hash=$2,salt=$3,failures=0,blocked_until=NULL WHERE id=$1`, id, hash, salt[:])
+		return
+	}
+	if v.Enabled == nil {
+		fail(w, 400, "Missing or unsupported setting")
+		return
+	}
+	g.change(w, r, `WITH revoked AS (DELETE FROM sessions WHERE account=$1)
+ UPDATE accounts SET enabled=$2 WHERE id=$1`, id, *v.Enabled)
+}

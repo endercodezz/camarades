@@ -1,0 +1,11 @@
+.upstream/
+.env
+*.exe
+*.log
+node_modules/
+dist/
+.local/
+coverage.out
+build-cache/*
+!build-cache/README.md
+bin/

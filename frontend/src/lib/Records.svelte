@@ -1,0 +1,129 @@
+<script lang="ts">
+  import type { Snapshot } from "./api";
+  import { t } from "./i18n.svelte";
+  let {
+    data,
+    save,
+  }: {
+    data: Snapshot;
+    save: (path: string, method: string, body?: object) => Promise<boolean>;
+  } = $props();
+  const labels = {
+    accounts: "Accounts",
+    keys: "API Keys",
+    models: "Models",
+    providers: "Providers",
+    teams: "Teams",
+  } as const;
+  let kind = $state<keyof typeof labels>("accounts"),
+    filter = $state("");
+  const rows = $derived(
+    data[kind].filter((x) =>
+      x.name.toLowerCase().includes(filter.trim().toLowerCase()),
+    ),
+  );
+  function target(row: { id: number; name: string }) {
+    return t(labels[kind]) + " #" + row.id + " · " + row.name + "?";
+  }
+  function action(enabled: boolean) {
+    return enabled ? t("Disable") : t("Enable");
+  }
+</script>
+
+<div class="inline">
+  <label>
+    {t("Records")}<select bind:value={kind} onchange={() => (filter = "")}>
+      {#each Object.entries(labels) as [key, title]}<option value={key}>
+          {t(title)} · {data[key as keyof typeof labels].length}
+        </option>{/each}
+    </select>
+  </label>
+  <label>
+    {t("Search by name")}<input type="search" bind:value={filter} />
+  </label>
+</div>
+<div class="scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th><th>{t("Name")}</th><th>{t("Team")}</th><th>
+          {t("Status")}
+        </th><th>{t("Actions")}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each rows as row}
+        <tr>
+          <td>{row.id}</td><td>{row.name}</td>
+          <td>
+            {"team" in row
+              ? data.teams.find((x) => x.id === row.team)?.name
+              : "—"}
+          </td>
+          <td>
+            {"enabled" in row
+              ? row.enabled
+                ? t("Enabled")
+                : t("Disabled")
+              : row.used + " / " + row.daily}
+          </td>
+          <td>
+            {#if "enabled" in row}
+              <button
+                onclick={() => {
+                  if (confirm(action(row.enabled) + " · " + target(row)))
+                    save(kind + "/" + row.id, "PATCH", {
+                      enabled: !row.enabled,
+                    });
+                }}
+              >
+                {action(row.enabled)}
+              </button>
+              {#if kind === "models" || kind === "providers"}
+                <button
+                  onclick={() => {
+                    if (confirm(t("Remove permanently") + " · " + target(row)))
+                      save(kind + "/" + row.id, "DELETE");
+                  }}
+                >
+                  {t("Remove")}
+                </button>
+              {/if}
+            {:else}
+              <form
+                class="inline"
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  const daily = Number(
+                    new FormData(e.currentTarget).get("daily"),
+                  );
+                  if (
+                    confirm(
+                      t("Requests per day") +
+                        " → " +
+                        daily +
+                        " · " +
+                        target(row),
+                    )
+                  )
+                    save("team/" + row.id, "PATCH", { daily });
+                }}
+              >
+                <input
+                  name="daily"
+                  type="number"
+                  aria-label={t("Daily limit for") + " " + row.name}
+                  min="1"
+                  required
+                  value={row.daily}
+                />
+                <button>{t("Save")}</button>
+              </form>
+            {/if}
+          </td>
+        </tr>
+      {:else}<tr><td colspan="5">{t("No records")}</td></tr>
+      {/each}
+    </tbody>
+  </table>
+</div>

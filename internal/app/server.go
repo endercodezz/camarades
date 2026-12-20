@@ -49,6 +49,7 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 		}
 		w.WriteHeader(204)
 	})
+	mux.HandleFunc("POST /auth/totp/{action}", g.factor)
 	mux.HandleFunc("POST /auth/login", g.login)
 	mux.HandleFunc("POST /auth/logout", g.logout)
 	mux.HandleFunc("POST /auth/password", g.changePassword)

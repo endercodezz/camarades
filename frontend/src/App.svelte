@@ -3,6 +3,8 @@
   import Icon from "./lib/Icon.svelte";
   import Logs from "./lib/Logs.svelte";
   import Resources from "./lib/Resources.svelte";
+  import Factor from "./lib/Factor.svelte";
+  import Records from "./lib/Records.svelte";
   import Teams from "./lib/Teams.svelte";
   import MemberPage from "./lib/Member.svelte";
   import { request, type Snapshot, type Member } from "./lib/api";
@@ -17,6 +19,7 @@
     t("Usage"),
     t("Logs"),
     t("Settings"),
+    t("Data"),
   ]);
   const icons = [
     "overview",
@@ -26,6 +29,7 @@
     "usage",
     "logs",
     "settings",
+    "records",
   ];
   let page = $state<number>(0);
   let token = $state(""),
@@ -36,26 +40,31 @@
   let passwordChanged = $state(false);
   let username = $state(""),
     password = $state(""),
-    adminMode = $state(false),
+    code = $state(""),
+    twoFactor = $state(false),
+    issuedPassword = $state(false),
     member = $state<Member>();
   async function login() {
     passwordChanged = false;
     busy = true;
     error = "";
     try {
-      if (!adminMode) {
-        const login = await request<{ token: string; role: string }>(
-          "",
-          "/auth/login",
-          "POST",
-          { name: username, password },
-        );
-        token = login.token;
-        password = "";
-        if (login.role === "user") {
-          member = await request<Member>(token, "/me");
-          return;
-        }
+      const login = await request<{
+        token: string;
+        role: string;
+        twoFactor: boolean;
+      }>("", "/auth/login", "POST", {
+        name: username,
+        password,
+        code: code.trim(),
+      });
+      token = login.token;
+      twoFactor = login.twoFactor;
+      code = "";
+      password = "";
+      if (login.role === "user") {
+        member = await request<Member>(token, "/me");
+        return;
       }
       await refresh();
     } catch (e) {
@@ -95,13 +104,13 @@
     error = "";
     try {
       if (path) {
-        const result = await request<{ key?: string } | undefined>(
-          token,
-          path,
-          method,
-          payload,
-        );
-        if (result?.key) issued = result.key;
+        const result = await request<
+          { key?: string; password?: string } | undefined
+        >(token, path, method, payload);
+        if (result?.key || result?.password) {
+          issuedPassword = !!result.password;
+          issued = result.password ?? result.key ?? "";
+        }
       }
       await refresh();
       return true;
@@ -140,7 +149,8 @@
     password = "";
     username = "";
     member = undefined;
-    adminMode = false;
+    twoFactor = false;
+    code = "";
     token = "";
     data = undefined;
     navigate(0);
@@ -148,6 +158,7 @@
 </script>
 
 {#snippet passwordForm()}
+  <Factor {token} bind:enabled={twoFactor} bind:busy />
   <details>
     <summary>{t("Change my password")}</summary>
     <p>{t("You’ll be signed out on all devices.")}</p>
@@ -246,55 +257,32 @@
       {#if passwordChanged}<p role="status">
           {t("Password changed. Sign in again.")}
         </p>{/if}
-      {#if adminMode}
-        <label>
-          {t("Admin token")}<input
-            required
-            type="password"
-            autocomplete="off"
-            bind:value={token}
-          />
-        </label>
-      {:else}
-        <label>
-          {t("Username")}<input
-            required
-            autocomplete="username"
-            bind:value={username}
-          />
-        </label>
-        <label>
-          {t("Password")}<input
-            type="password"
-            required
-            autocomplete="current-password"
-            bind:value={password}
-          />
-        </label>
-      {/if}
+
+      <label>
+        {t("Username")}<input
+          required
+          autocomplete="username"
+          bind:value={username}
+        />
+      </label>
+      <label>
+        {t("Password")}<input
+          type="password"
+          required
+          autocomplete="current-password"
+          bind:value={password}
+        />
+      </label>
+      <label>
+        {t("Authenticator or backup code (if enabled)")}<input
+          autocomplete="one-time-code"
+          bind:value={code}
+        />
+      </label>
       {#if error}<p role="alert">{message(error)}</p>{/if}
       <button class="primary" disabled={busy}>
         {busy ? t("Connecting…") : t("Sign in")}
       </button>
-      <button
-        type="button"
-        disabled={busy}
-        onclick={() => {
-          adminMode = !adminMode;
-          token = "";
-          password = "";
-          error = "";
-        }}
-      >
-        {adminMode ? t("Use password") : t("Use admin token")}
-      </button>
-      {#if adminMode}<details>
-          <summary>{t("Find your token")}</summary>
-          <p>{t("Run this command on the Docker host.")}</p>
-          <code>
-            docker compose exec gateway cat /run/camarades/ADMIN_TOKEN
-          </code>
-        </details>{/if}
     </form>
   </div>
 {:else}
@@ -305,6 +293,7 @@
         {#each pages as title, i}
           <button
             class={{ active: page === i }}
+            disabled={busy}
             aria-current={page === i ? "page" : undefined}
             onclick={() => navigate(i)}
           >
@@ -330,9 +319,11 @@
       {#if error}<p role="alert">{message(error)}</p>{/if}
       {#if issued}<section class="secret">
           <div class="row">
-            <strong>{t("Save this key now. It appears once.")}</strong><button
-              onclick={() => (issued = "")}
-            >
+            <strong>
+              {issuedPassword
+                ? t("Save this password now. It appears once.")
+                : t("Save this key now. It appears once.")}
+            </strong><button onclick={() => (issued = "")}>
               {t("Dismiss")}
             </button>
           </div>
@@ -429,8 +420,10 @@
         {:else if page === 5}
           <h2>{t("Last 100 requests")}</h2>
           <Logs entries={data.logs} />
+        {:else if page === 7}
+          <Records {data} {save} />
         {:else}
-          {#if !adminMode}{@render passwordForm()}{/if}
+          {@render passwordForm()}
           <Teams {save} {data} />
           <h2>{t("Client base URL")}</h2>
           <code>{endpoint}</code>

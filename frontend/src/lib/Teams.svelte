@@ -9,7 +9,6 @@
     save: (path: string, method: string, body?: object) => Promise<boolean>;
   } = $props();
   let name = $state(""),
-    password = $state(""),
     team = $state(1),
     role = $state("user"),
     group = $state(""),
@@ -61,8 +60,8 @@
   class="inline"
   onsubmit={async (e) => {
     e.preventDefault();
-    if (await save("accounts", "POST", { name, password, team, role })) {
-      password = "";
+    if (await save("accounts", "POST", { name, team, role })) {
+      role = "user";
       name = "";
     }
   }}
@@ -70,15 +69,7 @@
   <label>
     {t("Username")}<input required autocomplete="off" bind:value={name} />
   </label>
-  <label>
-    {t("Password (12+ characters)")}<input
-      type="password"
-      minlength="12"
-      required
-      autocomplete="new-password"
-      bind:value={password}
-    />
-  </label>
+
   <label>
     {t("Role")}<select bind:value={role}>
       <option value="user">{t("User")}</option><option value="admin">
@@ -91,7 +82,7 @@
       {#each data.teams as g}<option value={g.id}>{g.name}</option>{/each}
     </select>
   </label>
-  <button class="primary">{t("Create account")}</button>
+  <button class="primary">{t("Add user")}</button>
 </form>
 <div class="scroll">
   <table>
@@ -111,7 +102,9 @@
           <td>
             <button
               onclick={() =>
-                save("accounts/" + a.id, "PATCH", { enabled: !a.enabled })}
+                confirm(
+                  (a.enabled ? t("Disable") : t("Enable")) + " " + a.name + "?",
+                ) && save("accounts/" + a.id, "PATCH", { enabled: !a.enabled })}
             >
               {a.enabled ? t("Disable") : t("Enable")}
             </button>

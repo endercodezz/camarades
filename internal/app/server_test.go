@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/pquerna/otp/totp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -107,12 +108,20 @@ func TestGateway(t *testing.T) {
 	create := func(kind, body string) string { return call("POST", "/admin/"+kind, "admin", body, 201) }
 	create("providers", fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret"}`, up.URL))
 	create("models", `{"name":"demo","provider":1}`)
-	create("accounts", `{"name":"dev","password":"test-only-example","role":"user"}`)
+	passwords := map[string]string{}
+	addAccount := func(name, role string) {
+		var res struct{ Password string }
+		if json.Unmarshal([]byte(create("accounts", fmt.Sprintf(`{"name":%q,"role":%q}`, name, role))), &res) != nil || len(res.Password) < 20 {
+			t.Fatal("missing random password")
+		}
+		passwords[name] = res.Password
+	}
+	addAccount("dev", "user")
 	create("teams", `{"name":"other","daily":99}`)
 	create("models", `{"name":"isolated","team":2,"provider":1}`)
 	call("POST", "/auth/login", "", `{"name":"dev","password":"wrong"}`, 401)
 	var session struct{ Token string }
-	if json.Unmarshal([]byte(call("POST", "/auth/login", "", `{"name":"dev","password":"test-only-example"}`, 200)), &session) != nil || session.Token == "" {
+	if json.Unmarshal([]byte(call("POST", "/auth/login", "", fmt.Sprintf(`{"name":"dev","password":%q}`, passwords["dev"]), 200)), &session) != nil || session.Token == "" {
 		t.Fatal("no session")
 	}
 	call("GET", "/admin/state", session.Token, "", 401)
@@ -164,11 +173,14 @@ func TestGateway(t *testing.T) {
 	call("PATCH", "/admin/models/1", "admin", `{"daily":5}`, 204)
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"demo"}`, 429)
 	for i := 2; i <= 4; i++ {
-		role := "user"
 		if i == 4 {
-			role = "admin"
+			passwords["dev4"], err = LocalAdmin(t.Context(), db, "dev4", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			addAccount(fmt.Sprintf("dev%d", i), "user")
 		}
-		create("accounts", fmt.Sprintf(`{"name":"dev%d","role":"%s","password":"test-only-example"}`, i, role))
 		var other struct{ Key string }
 		if json.Unmarshal([]byte(create("keys", fmt.Sprintf(`{"name":"dev%d","account":%d,"daily":30}`, i, i))), &other) != nil || other.Key == "" || other.Key == k.Key {
 			t.Fatal("personal API key missing")
@@ -184,33 +196,91 @@ func TestGateway(t *testing.T) {
 		}
 		return result.Token
 	}
-	const change = `{"currentPassword":"test-only-example","newPassword":"new-test-password"}`
-	for _, token := range []string{"", "admin", k.Key} {
-		call("POST", "/auth/password", token, change, 401)
+	change := func(name, next string) string {
+		return fmt.Sprintf(`{"currentPassword":%q,"newPassword":%q}`, passwords[name], next)
 	}
-	unrelated := login("dev3", "test-only-example")
+	for _, token := range []string{"", "admin", k.Key} {
+		call("POST", "/auth/password", token, change("dev", "new-test-password"), 401)
+	}
+	unrelated := login("dev3", passwords["dev3"])
 	for _, tc := range []struct{ name, path string }{{"dev2", "/me"}, {"dev4", "/admin/state"}} {
-		first, second := login(tc.name, "test-only-example"), login(tc.name, "test-only-example")
+		first, second := login(tc.name, passwords[tc.name]), login(tc.name, passwords[tc.name])
 		call("POST", "/auth/password", first, `{"account":3,"currentPassword":"test-only-example","newPassword":"new-test-password"}`, 400)
 		call("POST", "/auth/password", first, `{"currentPassword":"wrong","newPassword":"new-test-password"}`, 401)
-		for _, invalid := range []string{"short", "test-only-example", strings.Repeat("a", 1025)} {
-			call("POST", "/auth/password", first, fmt.Sprintf(`{"currentPassword":"test-only-example","newPassword":%q}`, invalid), 400)
+		for _, invalid := range []string{"short", passwords[tc.name], strings.Repeat("a", 1025)} {
+			call("POST", "/auth/password", first, change(tc.name, invalid), 400)
 		}
 		call("GET", tc.path, second, "", 200)
-		call("POST", "/auth/password", first, change, 204)
+		call("POST", "/auth/password", first, change(tc.name, "new-test-password"), 204)
 		call("GET", tc.path, first, "", 401)
 		call("GET", tc.path, second, "", 401)
 		call("GET", "/me", unrelated, "", 200)
-		call("POST", "/auth/login", "", fmt.Sprintf(`{"name":%q,"password":"test-only-example"}`, tc.name), 401)
+		call("POST", "/auth/login", "", fmt.Sprintf(`{"name":%q,"password":%q}`, tc.name, passwords[tc.name]), 401)
 		call("GET", tc.path, login(tc.name, "new-test-password"), "", 200)
 	}
+	call("POST", "/auth/register", "", "{}", 404)
+	call("POST", "/admin/accounts", "admin", `{"name":"dev"}`, 409)
+	call("POST", "/admin/accounts", "admin", `{"name":"other","password":"chosen-password"}`, 400)
+	call("GET", "/v1/models", unrelated, "", 401)
+	call("POST", "/auth/totp/setup", k.Key, "", 401)
+	second := login("dev3", passwords["dev3"])
+	var setup struct{ Secret string }
+	if json.Unmarshal([]byte(call("POST", "/auth/totp/setup", unrelated, "", 200)), &setup) != nil || setup.Secret == "" {
+		t.Fatal("setup failed")
+	}
+	body := func(code string) string { return fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["dev3"], code) }
+	call("POST", "/auth/totp/enable", second, body("invalid"), 409)
+	call("POST", "/auth/totp/enable", unrelated, body("invalid"), 401)
+	gen := func(at time.Time) string {
+		code, err := totp.GenerateCode(setup.Secret, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	code := gen(time.Now())
+	var recovery struct{ Codes []string }
+	if json.Unmarshal([]byte(call("POST", "/auth/totp/enable", unrelated, body(code), 200)), &recovery) != nil || len(recovery.Codes) != 8 {
+		t.Fatal("missing backup codes")
+	}
+	call("GET", "/me", second, "", 401)
+	sign := func(c string, status int) { call("POST", "/auth/login", "", `{"name":"dev3",`+body(c)[1:], status) }
+	for _, secret := range []string{setup.Secret, recovery.Codes[0], passwords["dev3"], "password_hash", "totp_secret", "salt"} {
+		if strings.Contains(call("GET", "/admin/state", "admin", "", 200), secret) {
+			t.Fatal("sensitive field in snapshot")
+		}
+	}
+	sign("", 401)
+	sign(code, 401)
+	fresh := gen(time.Now().Add(30 * time.Second))
+	sign(fresh, 200)
+	sign(fresh, 401)
+	sign(recovery.Codes[0], 200)
+	sign(recovery.Codes[0], 401)
+	call("POST", "/auth/totp/disable", unrelated, `{"password":"wrong","code":"`+recovery.Codes[1]+`"}`, 401)
+	call("POST", "/auth/totp/disable", unrelated, body("invalid"), 401)
+	call("POST", "/auth/totp/disable", unrelated, body(recovery.Codes[1]), 200)
+	login("dev3", passwords["dev3"])
 	manager := login("dev4", "new-test-password")
 	summary := call("GET", "/admin/state", manager, "", 200)
-	if strings.Contains(summary, "test-only-example") {
+	if strings.Contains(summary, passwords["dev"]) {
 		t.Fatal("password returned")
 	}
 	call("PATCH", "/admin/accounts/4", "admin", `{"password":"replacement-example"}`, 204)
 	call("GET", "/admin/state", manager, "", 401)
+	if _, err := LocalAdmin(t.Context(), db, "dev3", true); err == nil {
+		t.Fatal("promoted user")
+	}
+	if _, err := LocalAdmin(t.Context(), db, "another", false); err == nil {
+		t.Fatal("second bootstrap")
+	}
+	old := login("dev4", "replacement-example")
+	restored, err := LocalAdmin(t.Context(), db, "dev4", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "/admin/state", old, "", 401)
+	call("GET", "/admin/state", login("dev4", restored), "", 200)
 	call("PATCH", "/admin/accounts/1", "admin", `{"enabled":false}`, 204)
 	call("GET", "/v1/models", k.Key, "", 401)
 	call("PATCH", "/admin/keys/1", "admin", `{"enabled":false}`, 204)

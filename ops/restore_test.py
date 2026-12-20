@@ -28,11 +28,13 @@ def run(*args, data=None):
 
 
 def post(port, path, body, token=""):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/{path}",
+    base = "https://localhost:18443" if port == 18443 else f"http://127.0.0.1:{port}"
+    req = urllib.request.Request(f"{base}/{path}",
                                  json.dumps(body).encode(), {"Content-Type": "application/json"})
     if token:
         req.add_header("Authorization", "Bearer " + token)
-    with urllib.request.urlopen(req, timeout=10) as response:
+    context = tls_client if port == 18443 else None
+    with urllib.request.urlopen(req, timeout=10, context=context) as response:
         return json.load(response)
 
 
@@ -61,7 +63,8 @@ provider = post(8080, "admin/providers", dict(name="fixture", protocol="openai",
 post(8080, "admin/models", dict(name="check", provider=provider["id"]), token)
 key = post(8080, "admin/keys", dict(name="member", account=1, daily=10), token)["key"]
 secret = post(8080, "auth/totp/setup", {}, token)["secret"]
-post(8080, "auth/totp/enable", dict(password=password, code=code(int(time.time()/30)-1)), token)
+initial_step = int(time.time()/30)
+post(8080, "auth/totp/enable", dict(password=password, code=code(initial_step)), token)
 run("sh", "ops/backup.sh", str(work))
 archive = run(*source, "run", "--rm", "-T", "--no-deps", "init", "tar", "-C", "/appkeys", "-cf", "-", ".")
 
@@ -76,6 +79,15 @@ server.socket = tls.wrap_socket(server.socket, server_side=True)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 (work / "override.yaml").write_text("""
 services:
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: localhost:18443
+      UPSTREAM: gateway:8080
+    ports:
+      - "127.0.0.1:18443:18443"
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
   gateway:
     pull_policy: never
     extra_hosts: ["fixture.local:host-gateway"]
@@ -91,12 +103,28 @@ try:
     run(*target, "up", "-d", "--wait", "db")
     run(*target, "exec", "-T", "db", "pg_restore", "-U", "postgres", "-d", "camarades",
         "--exit-on-error", "--no-owner", "--role=camarades", data=next(work.glob("*.dump")).read_bytes())
+    run(*target, "exec", "-T", "db", "psql", "-U", "postgres", "-d", "camarades",
+        "-v", "ON_ERROR_STOP=1", "-c", "DELETE FROM sessions")
     run(*target, "up", "-d", "--no-build", "--wait", "gateway")
     run(*target, "exec", "-T", "gateway", "camarades", "doctor")
-    result = post(18080, "auth/login", dict(login, code=code(int(time.time()/30))))
+    run(*target, "up", "-d", "proxy")
+    for attempt in range(30):
+        try:
+            ca = run(*target, "exec", "-T", "proxy", "cat",
+                     "/data/caddy/pki/authorities/local/root.crt")
+            tls_client = ssl.create_default_context(cadata=ca.decode())
+            with urllib.request.urlopen("https://localhost:18443/healthz", context=tls_client, timeout=3) as check:
+                if check.status != 204 or not check.headers.get("Strict-Transport-Security"):
+                    raise RuntimeError("HTTPS health check or HSTS failed")
+            break
+        except (subprocess.CalledProcessError, OSError):
+            if attempt == 29:
+                raise
+            time.sleep(1)
+    result = post(18443, "auth/login", dict(login, code=code(max(initial_step + 1, int(time.time()/30)))))
     if not result["twoFactor"] or not result["token"]:
         raise RuntimeError("2FA restore failed")
-    if not post(18080, "v1/responses", dict(model="check", input="test", store=True), key)["ok"]:
+    if not post(18443, "v1/responses", dict(model="check", input="test", store=True), key)["ok"]:
         raise RuntimeError("provider restore failed")
 finally:
     run(*target, "down", "--volumes")

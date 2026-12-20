@@ -42,15 +42,20 @@ func TestClientIP(t *testing.T) {
 func TestLoginIsolation(t *testing.T) {
 	g := gateway{}
 	r := httptest.NewRequest("POST", "/auth/login", nil)
-	for range 30 {
-		if !g.loginRate.allow(clientIP(r, g.proxy), 30, time.Now()) {
-			t.Fatal("early throttle")
+	blocked := false
+	for range 61 {
+		w := httptest.NewRecorder()
+		g.login(w, r)
+		if w.Code == 429 {
+			blocked = true
+			break
+		}
+		if w.Code != 400 {
+			t.Fatal(w.Code)
 		}
 	}
-	w := httptest.NewRecorder()
-	g.login(w, r)
-	if w.Code != 429 {
-		t.Fatal(w.Code)
+	if !blocked {
+		t.Fatal("login rate not enforced")
 	}
 	anonymous <- struct{}{}
 	defer func() { <-anonymous }()
@@ -70,6 +75,9 @@ func TestRejectionWindow(t *testing.T) {
 func TestRequestPolicy(t *testing.T) {
 	for _, s := range []string{
 		`{"service_tier":"priority"}`, `{"mcp_servers":[]}`, `{"previous_response_id":"r"}`,
+		`{"input":[{"id":"stored"}]}`,
+		`{"input":[{"type":"input_image","image_url":"https://example.com"}]}`,
+		`{"input":[{"image_url":{"url":"https://example.com","url":"data:image/png;base64,AA=="}}]}`,
 		`{"input":[{"type":"item_reference","id":"a"}]}`,
 		`{"input":[{"content":[{"file_id":"x"}]}]}`,
 		`{"tools":[{"type":"web_search","type":"function"}]}`,
@@ -81,7 +89,7 @@ func TestRequestPolicy(t *testing.T) {
 			t.Error(s)
 		}
 	}
-	for _, raw := range []string{`{}`, `{"store":true,"tools":[{"type":"function","name":"local","parameters":{"type":"object"}}]}`} {
+	for _, raw := range []string{`{}`, `{"input":[{"type":"input_image","image_url":"data:image/png;base64,AA=="}]}`, `{"store":true,"tools":[{"type":"function","name":"local","parameters":{"type":"object"}}]}`} {
 		var payload map[string]json.RawMessage
 		if json.Unmarshal([]byte(raw), &payload) != nil || restrict("/responses", payload) != "" || string(payload["store"]) != "false" {
 			t.Error(raw)

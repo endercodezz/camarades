@@ -60,7 +60,10 @@ func testRequestLog(t *testing.T, db *postgres.DB) {
 	has("status=404 AND NOT charged AND model='isolated' AND detail='Model unavailable for this endpoint'")
 	has("status=429 AND (detail LIKE 'Model daily limit reached;%' OR detail LIKE 'Team daily limit reached;%')")
 	has("detail LIKE '%ChatGPT one: limit reached, switched; via ChatGPT two%' AND status=200")
-	has("status=400 AND endpoint='/chat/completions' AND detail IN ('Invalid request','Unsupported request field')")
+	has("status=400 AND endpoint='/chat/completions' AND detail='Invalid request'")
+	has("status=400 AND NOT charged AND detail='Unsupported request field'")
+	has("status=429 AND NOT charged AND detail='Too many concurrent requests for this key'")
+	has("status=503 AND NOT charged AND detail='Provider response memory budget exhausted'")
 	var leaked int
 	if err := db.QueryRow(t.Context(), "SELECT count(*) FROM requests WHERE detail LIKE '%provider-secret%' OR detail LIKE '%sk-cm-%' OR detail LIKE '%rules%'").Scan(&leaked); err != nil || leaked != 0 {
 		t.Fatal("secret or text in log detail")

@@ -45,7 +45,7 @@ func restrict(path string, payload map[string]json.RawMessage) string {
 		if len(v) > 0 && (v[0] == '[' || v[0] == '{') {
 			d := json.NewDecoder(bytes.NewReader(v))
 			d.UseNumber()
-			if !safeValue(d, 0) {
+			if !safeValue(d, 0, path == "/responses" && k == "input") {
 				return "Unsupported content or provider reference"
 			}
 		}
@@ -58,7 +58,7 @@ func restrict(path string, payload map[string]json.RawMessage) string {
 
 // Inspect every nested key, including duplicates. JSON schemas and function
 // arguments are data, not provider resource selectors.
-func safeValue(d *json.Decoder, depth int) bool {
+func safeValue(d *json.Decoder, depth int, rejectID bool) bool {
 	if depth > 40 {
 		return false
 	}
@@ -77,8 +77,17 @@ func safeValue(d *json.Decoder, depth int) bool {
 				return false
 			}
 			switch strings.ToLower(key.(string)) {
-			case "file_id", "file_ids", "file_url", "vector_store_ids", "previous_response_id", "container_id", "server_url", "url", "mcp_servers", "service_tier", "audio", "image_url":
+			case "id":
+				if rejectID {
+					return false
+				}
+			case "file_id", "file_ids", "file_url", "vector_store_ids", "previous_response_id", "container_id", "server_url", "url", "mcp_servers", "service_tier", "audio":
 				return false
+			case "image_url":
+				if !inlineImage(d) {
+					return false
+				}
+				continue
 			case "parameters", "input_schema", "schema", "arguments":
 				var raw json.RawMessage
 				if d.Decode(&raw) != nil {
@@ -91,16 +100,54 @@ func safeValue(d *json.Decoder, depth int) bool {
 					return false
 				}
 				switch kind {
-				case "message", "text", "input_text", "output_text", "function", "function_call", "function_call_output", "custom", "tool_use", "tool_result", "auto", "none", "any", "tool", "json_schema", "json_object", "ephemeral", "thinking", "redacted_thinking", "enabled", "disabled", "adaptive", "reasoning", "summary_text", "refusal", "input_audio":
+				case "message", "text", "input_text", "output_text", "function", "function_call", "function_call_output", "custom", "tool_use", "tool_result", "auto", "none", "any", "tool", "json_schema", "json_object", "ephemeral", "thinking", "redacted_thinking", "enabled", "disabled", "adaptive", "reasoning", "summary_text", "refusal", "input_audio", "image_url", "input_image", "image", "base64":
 					continue
 				}
 				return false
 			}
 		}
-		if !safeValue(d, depth+1) {
+		if !safeValue(d, depth+1, rejectID) {
 			return false
 		}
 	}
 	_, err = d.Token()
 	return err == nil
+}
+
+// Chat uses an object, Responses uses a string. Check every occurrence of
+// the URL to prevent a duplicate key from smuggling a remote fetch.
+func inlineImage(d *json.Decoder) bool {
+	token, err := d.Token()
+	if err != nil {
+		return false
+	}
+	if url, ok := token.(string); ok {
+		return strings.HasPrefix(url, "data:image/")
+	}
+	if token != json.Delim('{') {
+		return false
+	}
+	seen := false
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return false
+		}
+		var value string
+		if d.Decode(&value) != nil {
+			return false
+		}
+		switch key {
+		case "url":
+			if seen || !strings.HasPrefix(value, "data:image/") {
+				return false
+			}
+			seen = true
+		case "detail":
+		default:
+			return false
+		}
+	}
+	_, err = d.Token()
+	return err == nil && seen
 }

@@ -20,7 +20,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
     && cp "$(find node_modules -type f -path '*/bin/codex' -print -quit)" /codex \
     && /codex --version
 
-FROM alpine:3.23
+FROM alpine:3.25
 COPY --from=codex /codex /usr/local/bin/codex
 COPY --from=backend /gateway /usr/local/bin/camarades
 COPY --from=frontend /src/dist /ui

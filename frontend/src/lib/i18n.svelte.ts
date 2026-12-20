@@ -1,4 +1,7 @@
 const ru = {
+  Reason: "Причина",
+  "Errors only": "Только ошибки",
+  "No failed requests.": "Ошибок нет.",
   "Cannot disable the last active administrator":
     "Сначала добавьте или включите другого администратора.",
   "Sign out on other devices": "Выйти на других устройствах",

@@ -1,0 +1,226 @@
+import { locale } from "./i18n.svelte";
+import type { Entry } from "./api";
+
+// [English, Russian]. Reasons are gateway phrases stored in the request log.
+type Text = readonly [string, string];
+const pick = ([en, ru]: Text) => (locale.code === "ru" ? ru : en);
+
+const known: Record<string, { title: Text; hint: Text }> = {
+  "Key daily limit reached": {
+    title: ["Personal key limit reached", "Исчерпан личный лимит ключа"],
+    hint: [
+      "Raise the key limit in API Keys or wait for 00:00 UTC.",
+      "Поднимите лимит ключа в «API-ключах» или дождитесь 00:00 UTC.",
+    ],
+  },
+  "Team daily limit reached": {
+    title: ["Team limit reached", "Исчерпан лимит команды"],
+    hint: [
+      "Raise the team limit in Settings or wait for 00:00 UTC.",
+      "Поднимите лимит команды в «Настройках» или дождитесь 00:00 UTC.",
+    ],
+  },
+  "Model daily limit reached": {
+    title: ["Model limit reached", "Исчерпан лимит модели"],
+    hint: [
+      "Raise the model limit in Models or wait for 00:00 UTC.",
+      "Поднимите лимит модели в «Моделях» или дождитесь 00:00 UTC.",
+    ],
+  },
+  "Model unavailable for this endpoint": {
+    title: ["Model unavailable here", "Модель недоступна по этому адресу"],
+    hint: [
+      "Check that the model is published for the key’s team and enabled. Anthropic models do not serve /v1/responses; embeddings need an OpenAI-compatible provider.",
+      "Проверьте, что модель опубликована для команды ключа и включена. Модели Anthropic не работают через /v1/responses, embeddings — только у OpenAI-совместимых провайдеров.",
+    ],
+  },
+  "Invalid model or JSON": {
+    title: ["Invalid JSON or model name", "Некорректный JSON или имя модели"],
+    hint: [
+      "The client sent a body the gateway cannot read. Check the client’s provider type.",
+      "Клиент прислал тело, которое шлюз не понимает. Проверьте тип провайдера в настройках клиента.",
+    ],
+  },
+  "Ambiguous model": {
+    title: ["Model field repeated", "Поле model указано дважды"],
+    hint: ["Send the model field once.", "Передайте поле model один раз."],
+  },
+  "Invalid request": {
+    title: ["Request format not supported", "Формат запроса не поддерживается"],
+    hint: [
+      "Audio, files and structured output are not translated between APIs. Use plain text, images and tools.",
+      "Аудио, файлы и response_format не переводятся между API. Используйте текст, картинки и инструменты.",
+    ],
+  },
+  "Cannot read request (8 MiB maximum)": {
+    title: ["Request too large", "Слишком большой запрос"],
+    hint: [
+      "The body exceeds 8 MiB. Shorten the context or send smaller images.",
+      "Тело больше 8 МиБ. Сократите контекст или уменьшите картинки.",
+    ],
+  },
+  "Provider unavailable": {
+    title: ["Provider unreachable", "Провайдер недоступен"],
+    hint: [
+      "Network, DNS or the provider address. Check the base URL and the server’s internet access.",
+      "Сеть, DNS или адрес провайдера. Проверьте базовый URL и доступ сервера в интернет.",
+    ],
+  },
+  "Provider timed out": {
+    title: ["Provider timed out", "Провайдер не ответил вовремя"],
+    hint: [
+      "The provider is slow or overloaded. Retry later.",
+      "Провайдер перегружен или медленно отвечает. Повторите позже.",
+    ],
+  },
+  "Provider credentials unavailable": {
+    title: [
+      "Provider key unreadable",
+      "Не удалось расшифровать ключ провайдера",
+    ],
+    hint: [
+      "MASTER_KEY changed after the provider was added. Add the provider again.",
+      "MASTER_KEY изменился после добавления провайдера. Добавьте провайдера заново.",
+    ],
+  },
+  "All ChatGPT accounts are paused": {
+    title: ["All ChatGPT accounts paused", "Все аккаунты ChatGPT на паузе"],
+    hint: [
+      "Every account reached its limit. Wait for the reset shown in Providers or connect another account.",
+      "Все аккаунты исчерпали лимит. Дождитесь сброса, указанного в «Провайдерах», или подключите ещё один аккаунт.",
+    ],
+  },
+  "No ChatGPT account available": {
+    title: ["No ChatGPT account", "Нет аккаунта ChatGPT"],
+    hint: [
+      "Connect a ChatGPT account or enable a disabled one in Providers.",
+      "Подключите аккаунт ChatGPT или включите отключённый в «Провайдерах».",
+    ],
+  },
+  "Database unavailable": {
+    title: ["Database unavailable", "База данных недоступна"],
+    hint: [
+      "Check the db container and its health check.",
+      "Проверьте контейнер db и его проверку состояния.",
+    ],
+  },
+  "Database operation failed": {
+    title: ["Database error", "Ошибка базы данных"],
+    hint: [
+      "See the gateway container log.",
+      "Смотрите журнал контейнера gateway.",
+    ],
+  },
+};
+
+const providerHints: Record<number, Text> = {
+  400: [
+    "Check the upstream model ID and request parameters.",
+    "Проверьте ID модели у провайдера и параметры запроса.",
+  ],
+  401: [
+    "The provider key is wrong or revoked.",
+    "Ключ провайдера неверен или отозван.",
+  ],
+  402: ["The provider balance is empty.", "Закончился баланс у провайдера."],
+  403: [
+    "The provider key has no access to this model.",
+    "У ключа провайдера нет доступа к этой модели.",
+  ],
+  404: [
+    "The provider does not know this model. Check the upstream ID in Models.",
+    "Провайдер не знает такую модель. Проверьте «ID у провайдера» в «Моделях».",
+  ],
+  413: [
+    "The request is too large for the model.",
+    "Запрос слишком большой для модели.",
+  ],
+  429: [
+    "Provider rate limit or quota. Wait or check the plan.",
+    "Лимит или квота у провайдера. Подождите или проверьте тариф.",
+  ],
+};
+
+export type Reason = { title: string; hint: string; notes: string[] };
+
+// explain turns a log row into a short cause, a fix and extra notes.
+export function explain(e: Entry): Reason | undefined {
+  const parts = (e.detail ?? "").split("; ").filter(Boolean);
+  let reason: Reason | undefined;
+  const notes: string[] = [];
+  for (const part of parts) {
+    const k = known[part];
+    const provider = /^Provider HTTP (\d+)\s*(.*)$/.exec(part);
+    const chatgpt =
+      /^ChatGPT (.+): (limit reached, switched|sign-in failed, skipped|HTTP (\d+), skipped)$/.exec(
+        part,
+      );
+    const via = /^via ChatGPT (.+)$/.exec(part);
+    if (k && (!reason || part.endsWith("limit reached"))) {
+      reason = { title: pick(k.title), hint: pick(k.hint), notes };
+    } else if (provider) {
+      const code = Number(provider[1]);
+      reason = {
+        title:
+          pick(["Provider error", "Ошибка провайдера"]) +
+          ` ${code}` +
+          (provider[2] ? ` · ${provider[2]}` : ""),
+        hint: pick(
+          providerHints[code] ??
+            (code >= 500
+              ? [
+                  "Provider-side failure. Retry later.",
+                  "Сбой на стороне провайдера. Повторите позже.",
+                ]
+              : [
+                  "See the provider documentation for this code.",
+                  "Смотрите документацию провайдера по этому коду.",
+                ]),
+        ),
+        notes,
+      };
+    } else if (chatgpt) {
+      const what = chatgpt[3]
+        ? pick(["HTTP ", "HTTP "]) +
+          chatgpt[3] +
+          pick([", skipped", ", пропущен"])
+        : chatgpt[2].startsWith("limit")
+          ? pick(["limit reached, switched", "лимит исчерпан, переключено"])
+          : pick(["sign-in failed, skipped", "вход не удался, пропущен"]);
+      notes.push(`ChatGPT ${chatgpt[1]}: ${what}`);
+    } else if (via) {
+      notes.push(
+        pick(["Served by ChatGPT ", "Ответил аккаунт ChatGPT "]) + via[1],
+      );
+    } else if (!k) {
+      notes.push(part);
+    }
+  }
+  if (!reason && e.status === 499)
+    reason = {
+      title: pick(["Client cancelled", "Клиент прервал запрос"]),
+      hint: pick([
+        "Stopped in the client or the connection dropped. The quota was charged.",
+        "Отмена в клиенте или обрыв соединения. Квота уже списана.",
+      ]),
+      notes,
+    };
+  if (!reason && e.status === null)
+    reason = {
+      title: pick(["Not finished", "Не завершён"]),
+      hint: pick([
+        "Still running, or the server restarted during the request.",
+        "Запрос ещё идёт или сервер перезапустился во время запроса.",
+      ]),
+      notes,
+    };
+  if (!reason && (e.status ?? 0) >= 400)
+    reason = {
+      title: pick(["Error", "Ошибка"]) + ` ${e.status}`,
+      hint: "",
+      notes,
+    };
+  if (!e.charged)
+    notes.push(pick(["Quota not charged", "Квота не списана"]));
+  return reason ?? (notes.length ? { title: "", hint: "", notes } : undefined);
+}

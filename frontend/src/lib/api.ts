@@ -17,6 +17,8 @@ export type Entry = {
   endpoint: string;
   status: number | null;
   ms: number | null;
+  detail: string | null;
+  charged: boolean;
 };
 type Group = Quota & { name: string };
 export type Member = {

@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -39,7 +42,29 @@ func main() {
 		log.Fatal("database connection or migration failed: ", err)
 	}
 	defer db.Close()
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	enabled := true
+	if raw, ok := os.LookupEnv("ADMIN_TOKEN_ENABLED"); ok {
+		enabled, err = strconv.ParseBool(raw)
+		if err != nil {
+			log.Fatal("invalid ADMIN_TOKEN_ENABLED")
+		}
+	}
+	var proxy netip.Prefix
+	if raw := os.Getenv("TRUSTED_PROXY"); raw != "" {
+		proxy, err = netip.ParsePrefix(raw)
+		if err != nil || proxy.Bits() == 0 {
+			log.Fatal("invalid TRUSTED_PROXY CIDR")
+		}
+	}
 	if len(os.Args) == 2 && os.Args[1] == "doctor" {
+		host, _, _ := net.SplitHostPort(addr)
+		if enabled && !net.ParseIP(host).IsLoopback() {
+			fmt.Fprintln(os.Stderr, "Warning: ADMIN_TOKEN enabled on a non-loopback listener. Disable it for public hosting.")
+		}
 		check, cancel := context.WithTimeout(ctx, 10*time.Second)
 		steps, err := app.Doctor(check, db)
 		cancel()
@@ -66,11 +91,12 @@ func main() {
 		fmt.Println(password)
 		return
 	}
-	addr := os.Getenv("HTTP_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
+	admin := ""
+	if enabled {
+		admin = secret("ADMIN_TOKEN")
 	}
-	handler := app.New(db, secret("ADMIN_TOKEN"), secret("MASTER_KEY"), os.Getenv("UI_DIR"))
+	go app.Cleanup(ctx, db)
+	handler := app.New(db, admin, secret("MASTER_KEY"), os.Getenv("UI_DIR"), proxy)
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, WriteTimeout: 11 * time.Minute, MaxHeaderBytes: 32768}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()

@@ -403,7 +403,7 @@ func ChatResult(data []byte, model string) ([]byte, error) {
 // events. It returns nil only after the stream ended and [DONE] was emitted.
 func ChatStream(r io.Reader, model string, withUsage bool, emit func([]byte) error) error {
 	in := bufio.NewScanner(r)
-	in.Buffer(nil, 32<<20)
+	in.Buffer(nil, 1<<20)
 	var (
 		id, stop string
 		created  = time.Now().Unix()

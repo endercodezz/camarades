@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -18,7 +19,7 @@ import (
 )
 
 func TestAdminBoundary(t *testing.T) {
-	h := New(nil, "admin", "master", "")
+	h := New(nil, "admin", "master", "", netip.Prefix{})
 	for _, path := range []string{"/admin/state", "/admin/keys", "/", "/v1/models"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -98,7 +99,7 @@ func TestGateway(t *testing.T) {
 	}))
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
-	h := newHandler(db, "admin", "master", "", up.Client())
+	h := newHandler(db, "admin", "master", "", netip.Prefix{}, up.Client())
 	call := func(method, path, token, body string, status int) string {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -127,7 +128,15 @@ func TestGateway(t *testing.T) {
 	addAccount("dev", "user")
 	create("teams", `{"name":"other","daily":99}`)
 	create("models", `{"name":"isolated","team":2,"provider":1}`)
-	call("POST", "/auth/login", "", `{"name":"dev","password":"wrong"}`, 401)
+	for range 5 {
+		r := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"name":"dev","password":"wrong"}`))
+		r.RemoteAddr = "203.0.113.2:4567"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Fatal("wrong password status", w.Code)
+		}
+	}
 	var session struct{ Token string }
 	if json.Unmarshal([]byte(call("POST", "/auth/login", "", fmt.Sprintf(`{"name":"dev","password":%q}`, passwords["dev"]), 200)), &session) != nil || session.Token == "" {
 		t.Fatal("no session")
@@ -237,6 +246,9 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		var other struct{ Key string }
 		if json.Unmarshal([]byte(create("keys", fmt.Sprintf(`{"name":"dev%d","account":%d,"daily":30}`, i, i))), &other) != nil || other.Key == "" || other.Key == k.Key {
 			t.Fatal("personal API key missing")
+		}
+		if i == 2 {
+			testConcurrency(t, h, k.Key, other.Key)
 		}
 		call("POST", "/v1/chat/completions", other.Key, `{"model":"demo"}`, 429)
 	}
@@ -349,6 +361,15 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	testCodexRoute(t, db, call)
 	testAnthropicRoute(t, db, call)
 	testRequestLog(t, db)
+	if _, err := db.Exec(t.Context(), `INSERT INTO requests(member,model,endpoint,started) VALUES(1,'old','/responses',now()-interval '31 days');
+ INSERT INTO sessions(account,digest,expires) VALUES(1,'old',now()-interval '1 hour')`); err != nil {
+		t.Fatal(err)
+	}
+	cleanupBatch(t.Context(), db)
+	var clean bool
+	if err := db.QueryRow(t.Context(), `SELECT NOT EXISTS(SELECT FROM sessions WHERE expires<=now()) AND NOT EXISTS(SELECT FROM requests WHERE model='old') AND EXISTS(SELECT FROM requests WHERE model='demo')`).Scan(&clean); err != nil || !clean {
+		t.Fatal("retention", err)
+	}
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db, h) })
 }

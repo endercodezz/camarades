@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-const maxResponse = 32 << 20
+const MaxResponse = 2 << 20
+const maxEvent = 1 << 20
 
 // Session returns the bearer token, workspace ID and token expiry of a stored
 // cache. Expiry is zero when the token does not carry one.
@@ -78,11 +79,15 @@ func Prepare(payload map[string]json.RawMessage) (body []byte, stream bool, err 
 
 // Collect reads a whole event stream and returns the final response object.
 func Collect(r io.Reader) ([]byte, error) {
-	in := bufio.NewScanner(io.LimitReader(r, maxResponse))
-	in.Buffer(nil, maxResponse)
+	limited := &io.LimitedReader{R: r, N: MaxResponse + 1}
+	in := bufio.NewScanner(limited)
+	in.Buffer(nil, maxEvent)
 	var items []json.RawMessage
 	var text strings.Builder
 	for in.Scan() {
+		if limited.N == 0 {
+			return nil, bufio.ErrTooLong
+		}
 		data, ok := bytes.CutPrefix(in.Bytes(), []byte("data:"))
 		if !ok {
 			continue
@@ -120,6 +125,12 @@ func Collect(r io.Reader) ([]byte, error) {
 			return json.Marshal(event.Response)
 		}
 	}
+	if limited.N == 0 {
+		return nil, bufio.ErrTooLong
+	}
+	if err := in.Err(); err != nil {
+		return nil, err
+	}
 	return nil, unavailable
 }
 
@@ -152,11 +163,15 @@ func Blocked(body []byte, retryAfter time.Duration, now time.Time) time.Time {
 // what was read ahead, and the error object when the stream failed before
 // producing anything.
 func Peek(r io.Reader) (stream io.Reader, failure []byte, err error) {
-	in := bufio.NewReader(r)
+	limited := &io.LimitedReader{R: r, N: maxEvent + 1}
+	in := bufio.NewReader(limited)
 	var buf bytes.Buffer
-	replay := func() io.Reader { return io.MultiReader(&buf, in) }
-	for buf.Len() < 1<<20 {
+	replay := func() io.Reader { return io.MultiReader(&buf, in, r) }
+	for buf.Len() < maxEvent {
 		line, err := in.ReadBytes('\n')
+		if buf.Len()+len(line) > maxEvent {
+			return nil, nil, bufio.ErrTooLong
+		}
 		buf.Write(line)
 		if data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:")); ok {
 			var event struct {

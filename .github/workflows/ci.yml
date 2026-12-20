@@ -45,6 +45,7 @@ jobs:
           go mod download
           go mod verify
           go mod tidy -diff
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: go vet ./...
       - run: go build ./...
       - name: Run all tests with race detection
@@ -70,6 +71,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run check
       - run: npm run build
 
@@ -112,6 +114,8 @@ jobs:
           test "$status" = 1
           grep -Fq 'Create or enable an administrator.' <<< "$report"
           grep -Fq 'Add or enable an API provider.' <<< "$report"
+      - name: Restore into fresh volumes and test login and HTTPS provider
+        run: python3 ops/restore_test.py
       - if: failure()
         run: |
           docker compose ps -a

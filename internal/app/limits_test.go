@@ -1,0 +1,136 @@
+package app
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestDisabledToken(t *testing.T) {
+	h := New(nil, "", "master", "", netip.Prefix{})
+	r := httptest.NewRequest("GET", "/admin/state", nil)
+	r.Header.Set("Authorization", "Bearer admin")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	r := httptest.NewRequest("POST", "/auth/login", nil)
+	r.RemoteAddr = "192.0.2.1:1234"
+	r.Header.Set("X-Forwarded-For", "192.0.2.100, 203.0.113.8")
+	r.Header.Set("X-Real-IP", "203.0.113.9")
+	trusted := netip.MustParsePrefix("192.0.2.1/32")
+	if clientIP(r, netip.Prefix{}) != "192.0.2.1" || clientIP(r, trusted) != "203.0.113.8" {
+		t.Fatal("untrusted hop")
+	}
+	r.Header.Del("X-Forwarded-For")
+	if clientIP(r, trusted) != "203.0.113.9" {
+		t.Fatal("real IP")
+	}
+}
+
+func TestLoginIsolation(t *testing.T) {
+	g := gateway{}
+	r := httptest.NewRequest("POST", "/auth/login", nil)
+	for range 30 {
+		if !g.loginRate.allow(clientIP(r, g.proxy), 30, time.Now()) {
+			t.Fatal("early throttle")
+		}
+	}
+	w := httptest.NewRecorder()
+	g.login(w, r)
+	if w.Code != 429 {
+		t.Fatal(w.Code)
+	}
+	anonymous <- struct{}{}
+	defer func() { <-anonymous }()
+	if passwordHash(httptest.NewRecorder(), "password", make([]byte, 16)) == nil {
+		t.Fatal("authenticated operation starved")
+	}
+}
+
+func TestRejectionWindow(t *testing.T) {
+	var l windows[int]
+	now := time.Unix(60, 0)
+	if !l.allow(1, 1, now) || l.allow(1, 1, now) || !l.allow(2, 1, now) || !l.allow(1, 1, now.Add(time.Minute)) {
+		t.Fatal("incorrect per-key limit")
+	}
+}
+
+func TestRequestPolicy(t *testing.T) {
+	for _, s := range []string{
+		`{"service_tier":"priority"}`, `{"mcp_servers":[]}`, `{"previous_response_id":"r"}`,
+		`{"input":[{"type":"item_reference","id":"a"}]}`,
+		`{"input":[{"content":[{"file_id":"x"}]}]}`,
+		`{"tools":[{"type":"web_search","type":"function"}]}`,
+		`{"tools":[{"type":"code_interpreter"}]}`,
+		`{"tools":[{"type":"mcp"}]}`,
+	} {
+		var payload map[string]json.RawMessage
+		if json.Unmarshal([]byte(s), &payload) != nil || restrict("/responses", payload) == "" {
+			t.Error(s)
+		}
+	}
+	for _, raw := range []string{`{}`, `{"store":true,"tools":[{"type":"function","name":"local","parameters":{"type":"object"}}]}`} {
+		var payload map[string]json.RawMessage
+		if json.Unmarshal([]byte(raw), &payload) != nil || restrict("/responses", payload) != "" || string(payload["store"]) != "false" {
+			t.Error(raw)
+		}
+	}
+}
+
+func TestLargeEvent(t *testing.T) {
+	w := &logWriter{ResponseWriter: httptest.NewRecorder()}
+	g := gateway{}
+	status := g.streamChat(t.Context(), w, func(func([]byte) error) error { return bufio.ErrTooLong })
+	if status != 502 || w.status != 502 || !strings.Contains(w.detail(), "too large") {
+		t.Fatal(status, w.detail())
+	}
+}
+
+type heldBody struct {
+	ready chan struct{}
+	done  chan struct{}
+}
+
+func (b heldBody) Read([]byte) (int, error) { close(b.ready); <-b.done; return 0, io.EOF }
+
+func testConcurrency(t *testing.T, h http.Handler, first, second string) {
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(done)
+	for range 4 {
+		body := heldBody{make(chan struct{}), done}
+		r := httptest.NewRequest("POST", "/v1/responses", body)
+		r.Header.Set("Authorization", "Bearer "+first)
+		wg.Go(func() { h.ServeHTTP(httptest.NewRecorder(), r) })
+		select {
+		case <-body.ready:
+		case <-time.After(5 * time.Second):
+			t.Fatal("request did not reach body")
+		}
+	}
+	for _, tc := range []struct {
+		path, key string
+		status    int
+	}{{"/v1/models", first, 429}, {"/v1/models", second, 200}, {"/healthz", "", 204}} {
+		r := httptest.NewRequest("GET", tc.path, nil)
+		r.Header.Set("Authorization", "Bearer "+tc.key)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Errorf("%s: %d", tc.path, w.Code)
+		}
+	}
+}

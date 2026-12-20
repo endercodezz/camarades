@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 )
 
 const snapshot = `SELECT json_build_object(
@@ -34,6 +35,13 @@ func (g *gateway) models(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
+	if !g.active.take(id) {
+		lw := &logWriter{ResponseWriter: w}
+		fail(lw, 429, "Too many concurrent requests for this key")
+		g.logRejected(id, "", "/models", lw, time.Now())
+		return
+	}
+	defer g.active.release(id)
 	var data json.RawMessage
 	err := g.db.QueryRow(r.Context(), `SELECT json_build_object('object','list','data',ARRAY(
  SELECT json_build_object('id',m.name,'object','model','created',0,'owned_by','camarades',

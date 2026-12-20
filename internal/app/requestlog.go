@@ -84,6 +84,9 @@ func providerError(body io.Reader) string {
 
 // logRejected records a request refused before quotas were charged.
 func (g *gateway) logRejected(id int, model, path string, l *logWriter, start time.Time) {
+	if !g.logRate.allow(id, 10, time.Now()) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	if _, err := g.db.Exec(ctx, "INSERT INTO requests(member,model,endpoint,status,ms,detail,charged) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),false)",

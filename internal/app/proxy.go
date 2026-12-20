@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"camarades/internal/anthropic"
 	"camarades/internal/codex"
@@ -91,6 +92,11 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 			g.logRejected(id, model, path, lw, start)
 		}
 	}()
+	if !g.active.take(id) {
+		fail(w, 429, "Too many concurrent requests for this key")
+		return
+	}
+	defer g.active.release(id)
 	if r.ContentLength > maxBody {
 		fail(w, 413, "Cannot read request (8 MiB maximum)")
 		return
@@ -134,6 +140,21 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		dbError(w, err)
 		return
+	}
+	if reason := restrict(path, payload); reason != "" {
+		fail(w, 400, reason)
+		return
+	}
+	if protocol == "codex" || protocol == "anthropic" && path == "/chat/completions" {
+		// Account for copies made by the decoder and encoder before charging quota.
+		if !bytes.Equal(payload["stream"], []byte("true")) {
+			free, ok := g.reserveBody(4 * codex.MaxResponse)
+			if !ok {
+				fail(w, 503, "Provider response memory budget exhausted")
+				return
+			}
+			defer free()
+		}
 	}
 	if upstream != "" {
 		payload["model"], _ = json.Marshal(upstream)
@@ -181,14 +202,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Content-Type", "application/json")
 	if protocol == "anthropic" {
 		req.Header.Set("X-Api-Key", string(token))
-		version := r.Header.Get("Anthropic-Version")
-		if version == "" {
-			version = "2023-06-01"
-		}
-		req.Header.Set("Anthropic-Version", version)
-		if beta := r.Header.Get("Anthropic-Beta"); beta != "" {
-			req.Header.Set("Anthropic-Beta", beta)
-		}
+		req.Header.Set("Anthropic-Version", "2023-06-01")
 	} else {
 		req.Header.Set("Authorization", "Bearer "+string(token))
 	}
@@ -214,7 +228,10 @@ func (g *gateway) relayAnthropicChat(w http.ResponseWriter, req *http.Request, o
 			return anthropic.ChatStream(resp.Body, model, opts.Usage, emit)
 		})
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, codex.MaxResponse+1))
+	if len(data) > codex.MaxResponse {
+		err = bufio.ErrTooLong
+	}
 	if err == nil {
 		data, err = anthropic.ChatResult(data, model)
 	}
@@ -232,7 +249,11 @@ func failExchange(w http.ResponseWriter, ctx context.Context, err error) int {
 	case http.StatusGatewayTimeout:
 		fail(w, status, "Provider timed out")
 	case http.StatusBadGateway:
-		fail(w, status, "Provider unavailable")
+		if errors.Is(err, bufio.ErrTooLong) {
+			fail(w, status, "Provider response or event too large")
+		} else {
+			fail(w, status, "Provider unavailable")
+		}
 	}
 	return status
 }

@@ -368,7 +368,7 @@ func ChatResult(data []byte, model string) ([]byte, error) {
 // It returns nil only after the stream ended normally and [DONE] was emitted.
 func ChatStream(r io.Reader, model string, usage bool, emit func([]byte) error) error {
 	in := bufio.NewScanner(r)
-	in.Buffer(nil, maxResponse)
+	in.Buffer(nil, maxEvent)
 	id, created, started, calls := "", time.Now().Unix(), false, 0
 	chunk := func(delta map[string]any, finish any) error {
 		if !started {

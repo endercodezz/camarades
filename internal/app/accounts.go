@@ -17,12 +17,16 @@ import (
 )
 
 // Bound memory even when multiple password requests arrive together.
-var hashing = make(chan struct{}, 2)
+var hashing = make(chan struct{}, 1)
+var anonymous = make(chan struct{}, 1)
 
 func passwordHash(w http.ResponseWriter, password string, salt []byte) []byte {
+	return hashWith(hashing, w, password, salt)
+}
+func hashWith(pool chan struct{}, w http.ResponseWriter, password string, salt []byte) []byte {
 	select {
-	case hashing <- struct{}{}:
-		defer func() { <-hashing }()
+	case pool <- struct{}{}:
+		defer func() { <-pool }()
 	default:
 		fail(w, 429, "Try again later")
 		return nil
@@ -60,6 +64,10 @@ func (g *gateway) createAccount(w http.ResponseWriter, r *http.Request, v input)
 }
 
 func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
+	if !g.loginRate.allow(clientIP(r, g.proxy), 30, time.Now()) {
+		fail(w, 429, "Too many login attempts")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var v struct{ Name, Password, Code string }
 	if !decodeJSON(w, r, &v) {
@@ -75,14 +83,12 @@ func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		salt = make([]byte, 16)
 	}
-	hash := passwordHash(w, v.Password, salt)
+	hash := hashWith(anonymous, w, v.Password, salt)
 	if hash == nil {
 		return
 	}
 	if err != nil || subtle.ConstantTimeCompare(hash, want) != 1 {
-		if err == nil {
-			g.recordFailure(ctx, id, want)
-		}
+		// An anonymous wrong password must never lock out another address.
 		fail(w, 401, "Invalid login or password")
 		return
 	}
@@ -94,8 +100,7 @@ func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
 	var b [32]byte
 	rand.Read(b[:])
 	token := "cm-session-" + hex.EncodeToString(b[:])
-	tag, err := g.db.Exec(ctx, `WITH expired AS (DELETE FROM sessions WHERE expires<=now()),
- success AS (UPDATE accounts SET failures=0,blocked_until=NULL,totp_step=greatest(totp_step,$5),
+	tag, err := g.db.Exec(ctx, `WITH success AS (UPDATE accounts SET failures=0,blocked_until=NULL,totp_step=greatest(totp_step,$5),
  recovery=array_remove(recovery,$6::bytea)
  WHERE id=$1 AND enabled AND password_hash=$3 AND (blocked_until IS NULL OR blocked_until<=now())
  AND totp_secret IS NOT DISTINCT FROM $4

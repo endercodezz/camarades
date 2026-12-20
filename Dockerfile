@@ -15,7 +15,8 @@ RUN npm run check && npm run build
 
 FROM node:24-alpine AS codex
 WORKDIR /cli
-RUN npm install --ignore-scripts --no-audit --no-fund @openai/codex@0.179.0 \
+COPY cli/package*.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund \
     && cp "$(find node_modules -type f -path '*/bin/codex' -print -quit)" /codex \
     && /codex --version
 

@@ -36,15 +36,17 @@ type gateway struct {
 	proxy       netip.Prefix
 	bodyBytes   atomic.Int64
 	release     *release.Checker
+	// Panel sessions of administrators need a second factor.
+	requireFactor bool
 }
 
 func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 
 func New(db *postgres.DB, admin, master, ui string, proxy netip.Prefix, updates *release.Checker) http.Handler {
-	return newHandler(updates, db, admin, master, ui, proxy, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	return newHandler(updates, true, db, admin, master, ui, proxy, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second}})
 }
-func newHandler(updates *release.Checker, db *postgres.DB, admin, master, ui string, proxy netip.Prefix, client *http.Client) http.Handler {
+func newHandler(updates *release.Checker, requireFactor bool, db *postgres.DB, admin, master, ui string, proxy netip.Prefix, client *http.Client) http.Handler {
 	block, err := aes.NewCipher(digest(master))
 	if err != nil {
 		panic(err)
@@ -53,7 +55,7 @@ func newHandler(updates *release.Checker, db *postgres.DB, admin, master, ui str
 	if err != nil {
 		panic(err)
 	}
-	g := &gateway{proxy: proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew, release: updates}
+	g := &gateway{proxy: proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew, release: updates, requireFactor: requireFactor}
 	mux := http.NewServeMux()
 	control := make(chan struct{}, 32)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -84,9 +86,16 @@ func newHandler(updates *release.Checker, db *postgres.DB, admin, master, ui str
 	api.HandleFunc("PATCH /admin/{kind}/{id}", g.update)
 	api.HandleFunc("DELETE /admin/{kind}/{id}", g.remove)
 	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
-		if (admin == "" || subtle.ConstantTimeCompare(digest(r.Header.Get("Authorization")), digest("Bearer "+admin)) != 1) && !g.sessionAdmin(r) {
-			fail(w, 401, "Admin token required")
-			return
+		if admin == "" || subtle.ConstantTimeCompare(digest(r.Header.Get("Authorization")), digest("Bearer "+admin)) != 1 {
+			allowed, factor := g.sessionAdmin(r)
+			if !allowed {
+				fail(w, 401, "Admin token required")
+				return
+			}
+			if g.requireFactor && !factor {
+				fail(w, 403, "Two-factor authentication required")
+				return
+			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/admin/chatgpt/") {
 			r.Body = http.MaxBytesReader(w, r.Body, codex.MaxFile+1024)

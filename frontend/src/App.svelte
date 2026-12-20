@@ -53,6 +53,8 @@
   const saving = $derived(pending === "Saving…" || factorBusy);
   let data = $state<Snapshot>();
   let passwordChanged = $state(false);
+  // An administrator without 2FA must enable it before the panel opens.
+  let setup = $state(false);
   let twoFactor = $state(false),
     member = $state<Member>();
   const infoRoute = () => ["#terms", "#privacy"].includes(location.hash) ? location.hash : "";
@@ -84,6 +86,7 @@
     twoFactor = hasFactor;
     data = snapshot;
     member = profile;
+    setup = !snapshot && !profile;
     updated = Date.now();
   }
   let updated = $state(0);
@@ -158,6 +161,7 @@
         );
         if (signal.aborted) return false;
         data = snapshot;
+        setup = false;
       }
       updated = Date.now();
       success = path ? "Saved" : "Updated";
@@ -168,6 +172,10 @@
       const reason = e instanceof Error ? e.message : "Network";
       if (path === "/auth/password") passwordError = reason;
       else if (e instanceof RequestError && e.status === 401) logout();
+      else if (e instanceof RequestError && e.status === 403 && !member) {
+        data = undefined;
+        setup = true;
+      }
       else
         error = committed ? "Saved. Refresh to see the latest data." : reason;
       return committed;
@@ -198,7 +206,7 @@
       void request(token, "/auth/logout", "POST").catch(() => {});
     home();
     member = undefined;
-    twoFactor = factorBusy = backwards = false;
+    twoFactor = factorBusy = backwards = setup = false;
     issued = undefined;
     token = error = passwordError = chatKey = "";
     data = undefined;
@@ -296,16 +304,43 @@
   {navigate}
   {logout}
   {home}
-  admin={!!data}
+  admin={!!data || setup}
   member={!!member}
-  login={showLogin || !!info}
+  login={showLogin || !!info || setup}
 />
-{#if member || data}
+{#if member || data || setup}
   <Confirmation />
   {@render feedback()}
 {/if}
 {#if member}
   <MemberPage info={member} refresh={refreshButton} security={passwordForm} />
+{:else if setup}
+  <main class="wrap shell">
+    <section class="panel box factor-required">
+      <h1 tabindex="-1">{t("Enable two-factor authentication")}</h1>
+      <p>
+        {t(
+          "Administrators sign in with a password and an authenticator code. The panel opens after you enable two-factor authentication.",
+        )}
+      </p>
+      <Factor
+        {token}
+        bind:enabled={twoFactor}
+        bind:busy={factorBusy}
+        visible
+        expanded
+      />
+      {#if twoFactor}
+        <button
+          class="primary"
+          disabled={factorBusy || !!pending}
+          onclick={() => save()}
+        >
+          {t("Open the panel")}
+        </button>
+      {/if}
+    </section>
+  </main>
 {:else if !data}
   {#if showLogin}
     <Login {passwordChanged} back={home} {enter} />

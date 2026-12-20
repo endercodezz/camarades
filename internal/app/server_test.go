@@ -99,13 +99,15 @@ func TestGateway(t *testing.T) {
 	}))
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
-	h := newHandler(nil, db, "admin", "master", "", netip.Prefix{}, up.Client())
+	// Legacy flows below sign in administrators without a second factor.
+	h := newHandler(nil, false, db, "admin", "master", "", netip.Prefix{}, up.Client())
+	handler := h
 	call := func(method, path, token, body string, status int) string {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("Cookie", "private")
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
+		handler.ServeHTTP(w, r)
 		if w.Code == 429 && strings.Contains(w.Body.String(), "Daily request quota reached") && w.Header().Get("Retry-After") == "" {
 			t.Error("missing quota reset interval")
 		}
@@ -375,4 +377,24 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db, h) })
+
+	// The production handler opens the panel to an administrator session only after 2FA.
+	addAccount("guarded", "admin")
+	handler = newHandler(nil, true, db, "admin", "master", "", netip.Prefix{}, up.Client())
+	guarded := login("guarded", passwords["guarded"])
+	if !strings.Contains(call("GET", "/admin/state", guarded, "", 403), "Two-factor authentication required") {
+		t.Error("missing 2FA requirement message")
+	}
+	call("GET", "/admin/state", "admin", "", 200)
+	call("GET", "/admin/state", login("dev2", "new-test-password"), "", 401)
+	var factor struct{ Secret string }
+	if json.Unmarshal([]byte(call("POST", "/auth/totp/setup", guarded, "", 200)), &factor) != nil || factor.Secret == "" {
+		t.Fatal("setup failed")
+	}
+	enable, err := totp.GenerateCode(factor.Secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "/auth/totp/enable", guarded, fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["guarded"], enable), 200)
+	call("GET", "/admin/state", guarded, "", 200)
 }

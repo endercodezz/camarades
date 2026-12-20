@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { appear } from "./motion";
   import { request } from "./api";
   import { message, t } from "./i18n.svelte";
@@ -8,13 +8,18 @@
     visible,
     enabled = $bindable(),
     busy = $bindable(),
+    expanded = false,
   }: {
     token: string;
     visible: boolean;
     enabled: boolean;
     busy: boolean;
+    expanded?: boolean;
   } = $props();
   let open = $state(false);
+  onMount(() => {
+    open = expanded;
+  });
   const session = new AbortController();
   onDestroy(() => session.abort());
   let secret = $state(""),

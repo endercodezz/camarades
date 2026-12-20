@@ -10,7 +10,7 @@ import (
 func Doctor(ctx context.Context, db interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }) ([]string, error) {
-	var admin, provider, model, key, paired, available bool
+	var admin, unguarded, provider, model, key, paired, available bool
 	err := db.QueryRow(ctx, `
 WITH routes AS (
  SELECT m.team_id, bool_or(m.day<>current_date OR m.used<m.daily) AS available
@@ -25,16 +25,20 @@ WITH routes AS (
  FROM routes r JOIN members k USING(team_id) JOIN team t ON t.id=r.team_id
 )
 SELECT EXISTS(SELECT FROM accounts WHERE enabled AND role='admin'),
+       EXISTS(SELECT FROM accounts WHERE enabled AND role='admin' AND totp_secret IS NULL),
        EXISTS(SELECT FROM providers WHERE enabled),
        EXISTS(SELECT FROM routes), EXISTS(SELECT FROM members),
        EXISTS(SELECT FROM matches), EXISTS(SELECT FROM matches WHERE available)`).
-		Scan(&admin, &provider, &model, &key, &paired, &available)
+		Scan(&admin, &unguarded, &provider, &model, &key, &paired, &available)
 	if err != nil {
 		return nil, err
 	}
 	var steps []string
 	if !admin {
 		steps = append(steps, "Create or enable an administrator.")
+	}
+	if unguarded {
+		steps = append(steps, "Enable two-factor authentication for every administrator. The panel stays closed to them until then.")
 	}
 	if !provider {
 		steps = append(steps, "Add or enable an API provider.")

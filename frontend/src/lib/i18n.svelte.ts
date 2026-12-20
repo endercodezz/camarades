@@ -1,4 +1,28 @@
 const ru = {
+  "Add user": "Добавить пользователя",
+  "Save this password now. It appears once.":
+    "Сохраните пароль сейчас. Он показывается только один раз.",
+  "Choose a role and omit the password": "Укажите роль без пароля",
+  "Authenticator or backup code (if enabled)":
+    "Код из приложения или резервный код (если включена 2FA)",
+  "Two-factor authentication": "Двухфакторная аутентификация",
+  "Save these single-use backup codes now. They appear once.":
+    "Сохраните одноразовые резервные коды. Повторно увидеть их нельзя.",
+  "Set up authenticator": "Подключить приложение",
+  "Enter this key in your authenticator within 10 minutes (TOTP, SHA-1, 6 digits, 30 seconds).":
+    "Введите этот ключ в приложение в течение 10 минут (TOTP, SHA-1, 6 цифр, 30 секунд).",
+  "Other sessions will be signed out. Use a fresh code.":
+    "Остальные сеансы завершатся. Используйте новый код.",
+  "Authenticator or backup code": "Код из приложения или резервный код",
+  "Authenticator code": "Код из приложения",
+  "Check password and code": "Проверьте пароль и код",
+  "Check two-factor settings":
+    "Проверьте настройки 2FA или начните настройку заново",
+  Data: "Данные",
+  Records: "Записи",
+  "Search by name": "Поиск по имени",
+  "Remove permanently": "Удалить безвозвратно",
+  "No records": "Записей нет",
   "Only the administrator can check Codex limits. These accounts are not shared with team API keys.":
     "Лимиты Codex видит только администратор. API-ключи команды не дают доступа к этим аккаунтам.",
   "Account label": "Название аккаунта",
@@ -37,22 +61,19 @@ const ru = {
   "Incorrect current password": "Неверный текущий пароль",
   "Choose a different password (12+ characters, up to 1024 bytes)":
     "Выберите другой пароль (от 12 символов, до 1024 байт)",
-  "Password (12+ characters)": "Пароль (от 12 символов)",
-  "Create account": "Создать аккаунт",
   "Add team": "Добавить команду",
   "New team": "Новая команда",
   Accounts: "Учётные записи",
   User: "Пользователь",
   Administrator: "Администратор",
   Role: "Роль",
-  "Use admin token": "Войти по токену",
-  "Use password": "Войти по паролю",
   "Shared models": "Общие модели",
   "My API keys": "Мои API-ключи",
   left: "осталось",
   "Gateway requests today. Shared limits reset at 00:00 UTC.":
     "Запросы через шлюз за сегодня. Общие лимиты обновляются в 00:00 UTC.",
-  "Invalid login or password": "Проверьте логин и пароль или войдите повторно",
+  "Invalid login or password":
+    "Проверьте логин, пароль и код, если включена 2FA",
   "Try again later": "Повторите попытку позже",
   "Check role and password length": "Проверьте роль и длину пароля",
   "Select an account": "Выберите аккаунт",
@@ -72,12 +93,8 @@ const ru = {
   Settings: "Настройки",
   "Switch theme": "Сменить тему",
   "Gateway administration": "Управление шлюзом",
-  "Admin token": "Токен администратора",
   "Connecting…": "Подключение…",
   "Sign in": "Войти",
-  "Find your token": "Где найти токен",
-  "Run this command on the Docker host.":
-    "Выполните команду на сервере с Docker.",
   "Sign out": "Выйти",
   "Updating…": "Обновление…",
   "Save this key now. It appears once.":
@@ -150,7 +167,7 @@ const ru = {
   ms: "мс",
   "No requests yet. Activity will appear here when a client uses a model.":
     "Запросов пока нет. Они появятся здесь после первого обращения к модели.",
-  "Admin token required": "Проверьте токен администратора",
+  "Admin token required": "Требуются права администратора",
   "Invalid JSON": "Некорректный JSON",
   "Name required (max 160 bytes)": "Укажите имя до 160 байт",
   "Check HTTPS base URL, protocol and provider key":

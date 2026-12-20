@@ -34,10 +34,14 @@ func validPassword(password string) bool {
 }
 
 func (g *gateway) createAccount(w http.ResponseWriter, r *http.Request, v input) {
-	if !validPassword(v.Password) || (v.Role != "admin" && v.Role != "user") {
-		fail(w, 400, "Check role and password length")
+	if v.Role == "" {
+		v.Role = "user"
+	}
+	if v.Password != "" || (v.Role != "admin" && v.Role != "user") {
+		fail(w, 400, "Choose a role and omit the password")
 		return
 	}
+	v.Password = rand.Text()
 	var salt [16]byte
 	rand.Read(salt[:])
 	hash := passwordHash(w, v.Password, salt[:])
@@ -51,22 +55,22 @@ func (g *gateway) createAccount(w http.ResponseWriter, r *http.Request, v input)
 		dbError(w, err)
 		return
 	}
-	send(w, 201, map[string]int{"id": id})
+	send(w, 201, map[string]any{"id": id, "password": v.Password})
 }
 
 func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	v, ok := decode(w, r)
-	if !ok {
+	var v struct{ Name, Password, Code string }
+	if !decodeJSON(w, r, &v) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	var id int
 	var role string
-	var salt, want []byte
-	err := g.db.QueryRow(ctx, `SELECT id,role,salt,password_hash FROM accounts
- WHERE name=$1 AND enabled AND (blocked_until IS NULL OR blocked_until<=now())`, v.Name).Scan(&id, &role, &salt, &want)
+	var sealed, salt, want []byte
+	err := g.db.QueryRow(ctx, `SELECT id,role,salt,password_hash,totp_secret FROM accounts
+ WHERE name=$1 AND enabled AND (blocked_until IS NULL OR blocked_until<=now())`, strings.TrimSpace(v.Name)).Scan(&id, &role, &salt, &want, &sealed)
 	if err != nil {
 		salt = make([]byte, 16)
 	}
@@ -81,21 +85,31 @@ func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Invalid login or password")
 		return
 	}
+	var step int64 = -1
+	var backup []byte
+	if sealed != nil {
+		step, backup = g.proof(id, sealed, strings.TrimSpace(v.Code))
+	}
 	var b [32]byte
 	rand.Read(b[:])
 	token := "cm-session-" + hex.EncodeToString(b[:])
 	tag, err := g.db.Exec(ctx, `WITH expired AS (DELETE FROM sessions WHERE expires<=now()),
- success AS (UPDATE accounts SET failures=0,blocked_until=NULL WHERE id=$1 AND enabled AND password_hash=$3 RETURNING id)
- INSERT INTO sessions(account,digest) SELECT id,$2 FROM success`, id, digest(token), want)
+ success AS (UPDATE accounts SET failures=0,blocked_until=NULL,totp_step=greatest(totp_step,$5),
+ recovery=array_remove(recovery,$6::bytea)
+ WHERE id=$1 AND enabled AND password_hash=$3 AND (blocked_until IS NULL OR blocked_until<=now())
+ AND totp_secret IS NOT DISTINCT FROM $4
+ AND (totp_secret IS NULL OR totp_step<$5 OR $6=ANY(recovery)) RETURNING id)
+ INSERT INTO sessions(account,digest) SELECT id,$2 FROM success`, id, digest(token), want, sealed, step, backup)
 	if err != nil {
 		dbError(w, err)
 		return
 	}
 	if tag.RowsAffected() != 1 {
+		g.recordFailure(ctx, id, want)
 		fail(w, 401, "Invalid login or password")
 		return
 	}
-	send(w, 200, map[string]string{"role": role, "token": token})
+	send(w, 200, map[string]any{"role": role, "token": token, "twoFactor": sealed != nil})
 }
 
 func (g *gateway) recordFailure(ctx context.Context, id int, want []byte) {

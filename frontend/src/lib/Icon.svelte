@@ -14,7 +14,11 @@
   stroke-linejoin="round"
   aria-hidden="true"
 >
-  {#if name === "key"}
+  {#if name === "records"}
+    <ellipse cx="12" cy="5" rx="8" ry="3" /><path
+      d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"
+    />
+  {:else if name === "key"}
     <circle cx="8" cy="15" r="4"></circle><path d="m11 12 8-8m-2 2 2 2m-5 1 2 2"
     ></path>
   {:else if name === "provider"}

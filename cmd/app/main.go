@@ -5,6 +5,7 @@ import (
 	"camarades/internal/app"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -38,6 +39,17 @@ func main() {
 		log.Fatal("database connection or migration failed: ", err)
 	}
 	defer db.Close()
+	if len(os.Args) > 1 {
+		if len(os.Args) != 3 || (os.Args[1] != "init-admin" && os.Args[1] != "recover-admin") {
+			log.Fatal("usage: camarades [init-admin|recover-admin LOGIN]")
+		}
+		password, err := app.LocalAdmin(ctx, db, os.Args[2], os.Args[1] == "recover-admin")
+		if err != nil {
+			log.Fatal("check administrator login and existing accounts")
+		}
+		fmt.Println(password)
+		return
+	}
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"

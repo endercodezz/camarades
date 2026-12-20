@@ -3,6 +3,7 @@ package app
 import (
 	"camarades/internal/adapter/postgres"
 	"camarades/internal/codex"
+	"camarades/internal/release"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -34,15 +35,16 @@ type gateway struct {
 	loginRate   windows[string]
 	proxy       netip.Prefix
 	bodyBytes   atomic.Int64
+	release     *release.Checker
 }
 
 func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 
-func New(db *postgres.DB, admin, master, ui string, proxy netip.Prefix) http.Handler {
-	return newHandler(db, admin, master, ui, proxy, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+func New(db *postgres.DB, admin, master, ui string, proxy netip.Prefix, updates *release.Checker) http.Handler {
+	return newHandler(updates, db, admin, master, ui, proxy, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second}})
 }
-func newHandler(db *postgres.DB, admin, master, ui string, proxy netip.Prefix, client *http.Client) http.Handler {
+func newHandler(updates *release.Checker, db *postgres.DB, admin, master, ui string, proxy netip.Prefix, client *http.Client) http.Handler {
 	block, err := aes.NewCipher(digest(master))
 	if err != nil {
 		panic(err)
@@ -51,7 +53,7 @@ func newHandler(db *postgres.DB, admin, master, ui string, proxy netip.Prefix, c
 	if err != nil {
 		panic(err)
 	}
-	g := &gateway{proxy: proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew}
+	g := &gateway{proxy: proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew, release: updates}
 	mux := http.NewServeMux()
 	control := make(chan struct{}, 32)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

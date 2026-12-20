@@ -32,7 +32,17 @@ type LimitWindow = {
   windowDurationMins: number | null;
   resetsAt: number | null;
 };
+export type Release = {
+  current: string;
+  repository?: string;
+  latest?: string;
+  url?: string;
+  published?: string;
+  checked?: string;
+  update: boolean;
+};
 export type Snapshot = {
+  release: Release;
   chatgpt: {
     id: number;
     name: string;

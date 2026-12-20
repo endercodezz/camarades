@@ -44,6 +44,9 @@
 <div class="layout">
   <Profile name={data.team.name} subtitle={t("Team")}>
     <p>{t("Gateway administration")}</p>
+    <p class="version" title={data.release.repository}>
+      {t("Version")} {data.release.current}
+    </p>
     <button onclick={() => navigate(6)}>
       <Icon name="settings" size={16} />{t("Settings")}
     </button>
@@ -60,6 +63,29 @@
     </div>
   </Profile>
   <div class="content">
+    {#if data.release.update}
+      <div class="setup row" role="status">
+        <div>
+          <b>{t("Version available")} {data.release.latest}</b>
+          <p>
+            {t("Installed")}
+            {data.release.current}. {t(
+              "Update the gateway: git pull, then docker compose up -d --build.",
+            )}
+          </p>
+        </div>
+        {#if data.release.url}
+          <a
+            class="button primary"
+            href={data.release.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("Release notes")}<Icon name="chevron" size={16} />
+          </a>
+        {/if}
+      </div>
+    {/if}
     <section class="box">
       <div class="box-title">
         <code>Camarades / <b>{t("Overview")}</b></code>{@render refresh()}

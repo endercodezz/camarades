@@ -1,4 +1,10 @@
 const ru = {
+  Version: "Версия",
+  "Version available": "Доступна версия",
+  Installed: "Установлена",
+  "Update the gateway: git pull, then docker compose up -d --build.":
+    "Обновите шлюз: git pull, затем docker compose up -d --build.",
+  "Release notes": "Что нового",
   Reason: "Причина",
   "Errors only": "Только ошибки",
   "No failed requests.": "Ошибок нет.",

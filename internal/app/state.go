@@ -28,7 +28,13 @@ func (g *gateway) state(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	send(w, 200, data)
+	version, err := json.Marshal(g.release.Status())
+	if err != nil || len(data) < 2 || data[0] != '{' {
+		send(w, 200, data)
+		return
+	}
+	// The snapshot is a non-empty JSON object, so prepend the release field.
+	send(w, 200, json.RawMessage(append(append([]byte(`{"release":`), version...), append([]byte{','}, data[1:]...)...)))
 }
 func (g *gateway) models(w http.ResponseWriter, r *http.Request) {
 	id := g.member(w, r)

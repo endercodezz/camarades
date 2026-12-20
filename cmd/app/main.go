@@ -3,6 +3,7 @@ package main
 import (
 	"camarades/internal/adapter/postgres"
 	"camarades/internal/app"
+	"camarades/internal/release"
 	"context"
 	"errors"
 	"fmt"
@@ -96,11 +97,27 @@ func main() {
 		admin = secret("ADMIN_TOKEN")
 	}
 	go app.Cleanup(ctx, db)
-	handler := app.New(db, admin, secret("MASTER_KEY"), os.Getenv("UI_DIR"), proxy)
+	check := true
+	if raw, ok := os.LookupEnv("UPDATE_CHECK"); ok && raw != "" {
+		check, err = strconv.ParseBool(raw)
+		if err != nil {
+			log.Fatal("invalid UPDATE_CHECK")
+		}
+	}
+	repo := ""
+	if check {
+		repo = release.Repository(os.Getenv("UPDATE_REPOSITORY"))
+		if repo == "" {
+			log.Fatal("invalid UPDATE_REPOSITORY, expected owner/name")
+		}
+	}
+	updates := release.NewChecker(repo)
+	go updates.Run(ctx)
+	handler := app.New(db, admin, secret("MASTER_KEY"), os.Getenv("UI_DIR"), proxy, updates)
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, WriteTimeout: 11 * time.Minute, MaxHeaderBytes: 32768}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
-	log.Print("Camarades listening on ", addr)
+	log.Print("Camarades ", release.Version(), " listening on ", addr)
 	select {
 	case err := <-done:
 		if !errors.Is(err, http.ErrServerClosed) {

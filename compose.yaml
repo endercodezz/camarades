@@ -55,6 +55,8 @@ services:
       HTTP_ADDR: "0.0.0.0:8080"
       POSTGRES_HOST: db
       UI_DIR: "${UI_DIR-/ui}"
+      UPDATE_CHECK: "${UPDATE_CHECK:-true}"
+      UPDATE_REPOSITORY: "${UPDATE_REPOSITORY:-}"
     volumes:
       - secrets:/run/camarades:ro
     read_only: true

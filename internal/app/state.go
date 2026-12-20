@@ -14,7 +14,7 @@ const snapshot = `SELECT json_build_object(
  'models', ARRAY(SELECT json_build_object('id',m.id,'name',m.name,'provider',p.name,'team',m.team_id,'upstream',m.upstream,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,'enabled',m.enabled,'available',p.enabled AND m.enabled) FROM models m JOIN providers p ON m.provider=p.id ORDER BY m.name),
  'keys', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'enabled',enabled,'team',team_id,'account',account) FROM api_keys ORDER BY id DESC),
  'usage', ARRAY(SELECT json_build_object('date',d::date,'count',count(r.id),'errors',count(*) FILTER(WHERE status>=400)) FROM generate_series(current_date-6,current_date,interval '1 day') d LEFT JOIN requests r ON started>=d AND started<d+interval '1 day' GROUP BY d ORDER BY d),
- 'logs', ARRAY(SELECT json_build_object('started',started,'name',k.name,'member',k.id,'model',model,'endpoint',endpoint,'status',status,'ms',ms) FROM requests r JOIN api_keys k ON k.id=r.member ORDER BY r.id DESC LIMIT 100)
+ 'logs', ARRAY(SELECT json_build_object('id',r.id::text,'started',started,'name',k.name,'member',k.id,'model',model,'endpoint',endpoint,'status',status,'ms',ms) FROM requests r JOIN api_keys k ON k.id=r.member ORDER BY r.id DESC LIMIT 100)
 )`
 
 func (g *gateway) state(w http.ResponseWriter, r *http.Request) {

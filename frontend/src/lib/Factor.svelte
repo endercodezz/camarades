@@ -1,11 +1,22 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
+  import { appear } from "./motion";
   import { request } from "./api";
   import { message, t } from "./i18n.svelte";
   let {
     token,
+    visible,
     enabled = $bindable(),
     busy = $bindable(),
-  }: { token: string; enabled: boolean; busy: boolean } = $props();
+  }: {
+    token: string;
+    visible: boolean;
+    enabled: boolean;
+    busy: boolean;
+  } = $props();
+  let open = $state(false);
+  const session = new AbortController();
+  onDestroy(() => session.abort());
   let secret = $state(""),
     codes = $state<string[]>([]),
     error = $state("");
@@ -19,7 +30,10 @@
           token,
           "/auth/totp/setup",
           "POST",
+          undefined,
+          session.signal,
         );
+        if (session.signal.aborted) return;
         secret = result.secret;
         return;
       }
@@ -28,38 +42,43 @@
         "/auth/totp/" + (enabled ? "disable" : "enable"),
         "POST",
         Object.fromEntries(new FormData(form)),
+        session.signal,
       );
+      if (session.signal.aborted) return;
       form.reset();
       codes = result.codes ?? [];
       secret = "";
       enabled = !enabled;
     } catch (e) {
-      error = message(e instanceof Error ? e.message : "Network");
+      error = e instanceof Error ? e.message : "Network";
     } finally {
-      busy = false;
+      if (!session.signal.aborted) busy = false;
     }
   }
 </script>
 
-<details>
+<details bind:open>
   <summary>
     {t("Two-factor authentication")} · {enabled ? t("Enabled") : t("Disabled")}
   </summary>
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if busy}<p role="status">{t("Updating…")}</p>{/if}
+  {#if error}<p role="alert" in:appear>{message(error)}</p>{/if}
   {#if codes.length}
-    <section class="secret">
-      <strong>
-        {t("Save these single-use backup codes now. They appear once.")}
-      </strong>
-      {#each codes as code}<code>{code}</code>{/each}
-      <button onclick={() => (codes = [])}>{t("Dismiss")}</button>
-    </section>
+    {#if visible && open}
+      <section class="secret">
+        <strong>
+          {t("Save these single-use backup codes now. They appear once.")}
+        </strong>
+        {#each codes as code}<code>{code}</code>{/each}
+        <button onclick={() => (codes = [])}>{t("Dismiss")}</button>
+      </section>
+    {/if}
   {:else if !enabled && !secret}
     <button disabled={busy} onclick={() => update()}>
       {t("Set up authenticator")}
     </button>
   {:else}
-    {#if secret}
+    {#if secret && visible && open}
       <p>
         {t(
           "Enter this key in your authenticator within 10 minutes (TOTP, SHA-1, 6 digits, 30 seconds).",

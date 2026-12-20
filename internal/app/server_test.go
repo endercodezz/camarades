@@ -85,6 +85,7 @@ func TestGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	t.Run("doctor", func(t *testing.T) { testDoctor(t, db) })
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer provider-secret" || r.Header.Get("Cookie") != "" || r.URL.Path != "/v1/chat/completions" {
 			t.Error("credential or path isolation")
@@ -166,9 +167,20 @@ func TestGateway(t *testing.T) {
 	var usage struct {
 		Team struct{ Used int }
 		Keys []struct{ Used int }
+		Logs []struct{ ID string }
 	}
 	if json.Unmarshal([]byte(state), &usage) != nil || usage.Team.Used != 5 || len(usage.Keys) != 1 || usage.Keys[0].Used != 5 {
-		t.Fatal(state)
+		t.Fatal("unexpected usage")
+	}
+	seen := make(map[string]bool)
+	for _, entry := range usage.Logs {
+		if entry.ID == "" || seen[entry.ID] {
+			t.Fatal("missing or duplicate log ID")
+		}
+		seen[entry.ID] = true
+	}
+	if len(seen) != usage.Team.Used {
+		t.Fatal("incomplete request log")
 	}
 	call("PATCH", "/admin/team/1", "admin", `{"daily":10}`, 204)
 	call("PATCH", "/admin/models/1", "admin", `{"daily":5}`, 204)

@@ -105,6 +105,13 @@ jobs:
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/$route")" = 401
           done
           docker compose exec -T gateway codex --version
+      - name: Check first-run diagnostics
+        run: |
+          status=0
+          report="$(docker compose exec -T gateway camarades doctor 2>&1)" || status=$?
+          test "$status" = 1
+          grep -Fq 'Create or enable an administrator.' <<< "$report"
+          grep -Fq 'Add or enable an API provider.' <<< "$report"
       - if: failure()
         run: |
           docker compose ps -a

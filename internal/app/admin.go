@@ -23,12 +23,19 @@ type input struct {
 	Enabled                      *bool
 }
 
-func decode(w http.ResponseWriter, r *http.Request) (input, bool) {
-	var v input
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	if d.Decode(&v) != nil || d.Decode(new(any)) != io.EOF {
+	if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
 		fail(w, 400, "Invalid JSON")
+		return false
+	}
+	return true
+}
+
+func decode(w http.ResponseWriter, r *http.Request) (input, bool) {
+	var v input
+	if !decodeJSON(w, r, &v) {
 		return v, false
 	}
 	v.Name = strings.TrimSpace(v.Name)

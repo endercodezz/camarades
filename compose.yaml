@@ -57,6 +57,7 @@ services:
       UI_DIR: "${UI_DIR-/ui}"
       UPDATE_CHECK: "${UPDATE_CHECK:-true}"
       UPDATE_REPOSITORY: "${UPDATE_REPOSITORY:-}"
+      PROVIDER_ALLOWED_NETWORKS: "${PROVIDER_ALLOWED_NETWORKS:-}"
     volumes:
       - secrets:/run/camarades:ro
     read_only: true

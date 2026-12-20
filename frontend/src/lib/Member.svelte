@@ -6,11 +6,20 @@
   import Profile from "./Profile.svelte";
   import Quotas from "./Quotas.svelte";
   import Icon from "./Icon.svelte";
+  import Offers from "./Offers.svelte";
   let {
     info,
     refresh,
     security,
-  }: { info: Member; refresh: Snippet; security: Snippet } = $props();
+    token,
+    save,
+  }: {
+    info: Member;
+    refresh: Snippet;
+    security: Snippet;
+    token: string;
+    save: (path?: string, method?: string, body?: object) => Promise<boolean>;
+  } = $props();
 </script>
 
 <main class="wrap layout member">
@@ -43,6 +52,7 @@
       <h2>{t("Test chat")}</h2>
       <Chat key="" />
     </section>
+    <Offers {info} {token} {save} />
     <section id="security">
       <h2>{t("Settings")}</h2>
       {@render security()}

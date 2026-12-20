@@ -6,11 +6,11 @@
   import { appear } from "./motion";
 
   let {
-    passwordChanged,
+    notice,
     back,
     enter,
   }: {
-    passwordChanged: boolean;
+    notice: "" | "password" | "expired";
     back: () => void;
     enter: (
       token: string,
@@ -90,8 +90,10 @@
       login();
     }}
   >
-    {#if passwordChanged}<p role="status">
-        {t("Password changed. Sign in again.")}
+    {#if notice}<p role="status">
+        {notice === "password"
+          ? t("Password changed. Sign in again.")
+          : t("Your session ended. Sign in again.")}
       </p>{/if}
     <fieldset disabled={busy} oninput={() => (error = "")}>
       <label>

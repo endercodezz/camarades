@@ -122,3 +122,52 @@ jobs:
           docker compose logs --tail=20 gateway
       - if: always()
         run: docker compose down --volumes
+
+  install:
+    name: Installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CAMARADES_DIR: ${{ github.workspace }}/.tmp/install
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image and installer bundle
+        run: |
+          docker build -t camarades-ci:test .
+          sh ops/package.sh "$GITHUB_REPOSITORY" .tmp/dist
+          grep -q "REPOSITORY=\"\${CAMARADES_REPOSITORY:-$GITHUB_REPOSITORY}\"" .tmp/dist/install.sh
+          (cd .tmp/dist && sha256sum -c SHA256SUMS)
+      - name: Install with one command
+        run: |
+          sudo --preserve-env=CAMARADES_DIR env CAMARADES_BUNDLE=.tmp/dist/camarades-deploy.tar.gz \
+            CAMARADES_IMAGE=camarades-ci CAMARADES_VERSION=test \
+            sh .tmp/dist/install.sh localhost | tee .tmp/install.log
+          grep -q "Administrator login: admin" .tmp/install.log
+          for attempt in $(seq 30); do
+            status="$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/healthz || true)"
+            [ "$status" = 204 ] && break
+            sleep 2
+          done
+          test "$status" = 204
+          curl -sk -D - -o /dev/null https://localhost/ | tee .tmp/headers.txt
+          grep -qi '^strict-transport-security:' .tmp/headers.txt
+          grep -qi '^referrer-policy: no-referrer' .tmp/headers.txt
+          if grep -qi '^server:' .tmp/headers.txt; then echo '::error::Server header exposed'; exit 1; fi
+          curl -sk https://localhost/ | grep -q Camarades
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer x' https://localhost/admin/state)" = 401
+      - name: Update keeps data and does not recreate the administrator
+        run: |
+          sudo --preserve-env=CAMARADES_DIR env CAMARADES_BUNDLE=.tmp/dist/camarades-deploy.tar.gz \
+            CAMARADES_IMAGE=camarades-ci CAMARADES_VERSION=test \
+            sh .tmp/dist/install.sh update | tee .tmp/update.log
+          if grep -q "Administrator login" .tmp/update.log; then echo "::error::Update recreated the administrator"; exit 1; fi
+          cd "$CAMARADES_DIR"
+          report="$(sudo docker compose exec -T gateway camarades doctor 2>&1 || true)"
+          grep -q "Add or enable an API provider." <<< "$report"
+          sudo docker compose exec -T db psql -U postgres -d camarades -tAc "SELECT count(*) FROM accounts WHERE role='admin'" | grep -qx 1
+      - if: failure()
+        run: cd "$CAMARADES_DIR" && sudo docker compose ps -a && sudo docker compose logs --tail=40
+      - if: always()
+        run: cd "$CAMARADES_DIR" 2>/dev/null && sudo docker compose down --volumes || true

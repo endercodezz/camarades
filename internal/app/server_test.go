@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -19,12 +18,17 @@ import (
 )
 
 func TestAdminBoundary(t *testing.T) {
-	h := New(nil, "admin", "master", "", netip.Prefix{}, nil)
+	h := New(nil, Options{Admin: "admin", Master: "master"})
 	for _, path := range []string{"/admin/state", "/admin/keys", "/", "/v1/models"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 401 && !(path == "/" && w.Code == 404) {
 			t.Errorf("%s: %d", path, w.Code)
+		}
+		for _, header := range []string{"Content-Security-Policy", "Referrer-Policy", "Permissions-Policy", "X-Content-Type-Options"} {
+			if w.Header().Get(header) == "" {
+				t.Errorf("%s: missing %s", path, header)
+			}
 		}
 	}
 }
@@ -100,7 +104,7 @@ func TestGateway(t *testing.T) {
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
 	// Legacy flows below sign in administrators without a second factor.
-	h := newHandler(nil, false, db, "admin", "master", "", netip.Prefix{}, up.Client())
+	h := newHandler(db, Options{Admin: "admin", Master: "master"}, false, up.Client())
 	handler := h
 	call := func(method, path, token, body string, status int) string {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -380,7 +384,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 
 	// The production handler opens the panel to an administrator session only after 2FA.
 	addAccount("guarded", "admin")
-	handler = newHandler(nil, true, db, "admin", "master", "", netip.Prefix{}, up.Client())
+	handler = newHandler(db, Options{Admin: "admin", Master: "master"}, true, up.Client())
 	guarded := login("guarded", passwords["guarded"])
 	if !strings.Contains(call("GET", "/admin/state", guarded, "", 403), "Two-factor authentication required") {
 		t.Error("missing 2FA requirement message")
@@ -397,4 +401,88 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	call("POST", "/auth/totp/enable", guarded, fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["guarded"], enable), 200)
 	call("GET", "/admin/state", guarded, "", 200)
+	testSessionIdle(t, db, call, guarded)
+	testOffers(t, call, login, up.URL, guarded)
+}
+
+// Members offer provider keys; only approved offers route requests.
+func testOffers(t *testing.T, call func(method, path, token, body string, status int) string, login func(name, password string) string, upstream, admin string) {
+	t.Helper()
+	var account struct {
+		ID       int
+		Password string
+	}
+	if json.Unmarshal([]byte(call("POST", "/admin/accounts", "admin", `{"name":"sharer"}`, 201)), &account) != nil || account.ID == 0 {
+		t.Fatal("account not created")
+	}
+	var key struct{ Key string }
+	if json.Unmarshal([]byte(call("POST", "/admin/keys", "admin", fmt.Sprintf(`{"name":"sharer","account":%d,"daily":30}`, account.ID), 201)), &key) != nil || key.Key == "" {
+		t.Fatal("key not issued")
+	}
+	member := login("sharer", account.Password)
+	offer := func(name, model string, consent bool) string {
+		return fmt.Sprintf(`{"name":%q,"base":"%s/v1","protocol":"openai","secret":"provider-secret","models":[%q],"consent":%t}`, name, upstream, model, consent)
+	}
+	call("POST", "/me/providers", member, offer("shared", "offered", false), 400)
+	call("POST", "/me/providers", admin, offer("shared", "offered", true), 401)
+	call("POST", "/me/chatgpt/import", member, `{"name":"mine","auth":{}}`, 400)
+	var created struct{ ID int }
+	if json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("shared", "offered", true), 201)), &created) != nil || created.ID == 0 {
+		t.Fatal("offer not created")
+	}
+	if !strings.Contains(call("GET", "/me", member, "", 200), "pending") {
+		t.Error("pending offer missing from profile")
+	}
+	chat := func(status int) { call("POST", "/v1/chat/completions", key.Key, `{"model":"offered"}`, status) }
+	chat(404)
+	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), "admin", "", 204)
+	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), "admin", "", 404)
+	chat(200)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 204)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 404)
+	chat(404)
+	var rejected, again struct{ ID int }
+	_ = json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("rejected", "reused", true), 201)), &rejected)
+	call("POST", fmt.Sprintf("/admin/providers/%d/reject", rejected.ID), "admin", "", 204)
+	_ = json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("again", "reused", true), 201)), &again)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", rejected.ID), member, "", 204)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", again.ID), member, "", 204)
+	for i := range maxProviderOffers {
+		call("POST", "/me/providers", member, offer(fmt.Sprintf("extra-%d", i), fmt.Sprintf("extra-%d", i), true), 201)
+	}
+	call("POST", "/me/providers", member, offer("too-many", "too-many", true), 409)
+}
+
+// Sessions slide with activity, expire when idle and never pass 12 hours.
+func testSessionIdle(t *testing.T, db *postgres.DB, call func(method, path, token, body string, status int) string, token string) {
+	t.Helper()
+	remaining := func() time.Duration {
+		t.Helper()
+		var left float64
+		if err := db.QueryRow(t.Context(), "SELECT extract(epoch FROM expires-now()) FROM sessions WHERE digest=$1", digest(token)).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(left * float64(time.Second))
+	}
+	set := func(sql string) {
+		t.Helper()
+		if _, err := db.Exec(t.Context(), sql, digest(token)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := remaining(); left > 31*time.Minute || left < 25*time.Minute {
+		t.Fatalf("administrator idle deadline %v", left)
+	}
+	set("UPDATE sessions SET expires=now()+interval '2 minutes' WHERE digest=$1")
+	call("GET", "/admin/state", token, "", 200)
+	if left := remaining(); left < 25*time.Minute {
+		t.Fatalf("activity did not extend the session: %v", left)
+	}
+	set("UPDATE sessions SET created=now()-interval '11 hours 50 minutes', expires=now()+interval '2 minutes' WHERE digest=$1")
+	call("GET", "/admin/state", token, "", 200)
+	if left := remaining(); left > 11*time.Minute || left < 8*time.Minute {
+		t.Fatalf("session extended past 12 hours: %v", left)
+	}
+	set("UPDATE sessions SET expires=now()-interval '1 second' WHERE digest=$1")
+	call("GET", "/admin/state", token, "", 401)
 }

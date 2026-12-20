@@ -33,6 +33,7 @@
           ["models", t("Shared models")],
           ["keys", t("My API keys")],
           ["chat", t("Test chat")],
+          ["share", t("Share access")],
           ["security", t("Settings")],
         ]
       : [

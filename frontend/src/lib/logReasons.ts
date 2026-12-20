@@ -59,6 +59,13 @@ const known: Record<string, { title: Text; hint: Text }> = {
       "Тело больше 8 МиБ. Сократите контекст или уменьшите картинки.",
     ],
   },
+  "Provider address in an internal network": {
+    title: ["Provider address blocked", "Адрес провайдера заблокирован"],
+    hint: [
+      "The provider resolves to an internal network. Use a public HTTPS address or list the network in PROVIDER_ALLOWED_NETWORKS.",
+      "Адрес провайдера ведёт во внутреннюю сеть. Укажите публичный HTTPS-адрес или добавьте сеть в PROVIDER_ALLOWED_NETWORKS.",
+    ],
+  },
   "Provider unavailable": {
     title: ["Provider unreachable", "Провайдер недоступен"],
     hint: [

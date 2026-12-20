@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -16,21 +17,49 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Bound memory even when multiple password requests arrive together.
-var hashing = make(chan struct{}, 1)
-var anonymous = make(chan struct{}, 1)
-
-func passwordHash(w http.ResponseWriter, password string, salt []byte) []byte {
-	return hashWith(hashing, w, password, salt)
+// hashPool bounds Argon2 memory. Callers wait briefly in a short queue instead
+// of failing at once, so a burst of attempts does not starve honest sign-ins.
+type hashPool struct {
+	slots   chan struct{}
+	waiting atomic.Int32
+	queue   int32
 }
-func hashWith(pool chan struct{}, w http.ResponseWriter, password string, salt []byte) []byte {
+
+// Panel operations by signed-in users never compete with anonymous sign-ins.
+var hashing = &hashPool{slots: make(chan struct{}, 1), queue: 4}
+var anonymous = &hashPool{slots: make(chan struct{}, 2), queue: 8}
+
+// hashWait is how long a caller may wait for an Argon2 slot.
+const hashWait = 3 * time.Second
+
+// loginsPerMinute is the production sign-in limit per client address.
+const loginsPerMinute = 10
+
+func passwordHash(ctx context.Context, w http.ResponseWriter, password string, salt []byte) []byte {
+	return hashWith(ctx, hashing, w, password, salt)
+}
+func hashWith(ctx context.Context, pool *hashPool, w http.ResponseWriter, password string, salt []byte) []byte {
 	select {
-	case pool <- struct{}{}:
-		defer func() { <-pool }()
+	case pool.slots <- struct{}{}:
 	default:
-		fail(w, 429, "Try again later")
-		return nil
+		if pool.waiting.Add(1) > pool.queue {
+			pool.waiting.Add(-1)
+			fail(w, 429, "Try again later")
+			return nil
+		}
+		wait, cancel := context.WithTimeout(ctx, hashWait)
+		select {
+		case pool.slots <- struct{}{}:
+		case <-wait.Done():
+			cancel()
+			pool.waiting.Add(-1)
+			fail(w, 429, "Try again later")
+			return nil
+		}
+		cancel()
+		pool.waiting.Add(-1)
 	}
+	defer func() { <-pool.slots }()
 	return argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
 }
 
@@ -49,7 +78,7 @@ func (g *gateway) createAccount(w http.ResponseWriter, r *http.Request, v input)
 	v.Password = rand.Text()
 	var salt [16]byte
 	rand.Read(salt[:])
-	hash := passwordHash(w, v.Password, salt[:])
+	hash := passwordHash(r.Context(), w, v.Password, salt[:])
 	if hash == nil {
 		return
 	}
@@ -64,7 +93,11 @@ func (g *gateway) createAccount(w http.ResponseWriter, r *http.Request, v input)
 }
 
 func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
-	if !g.loginRate.allow(clientIP(r, g.proxy), 30, time.Now()) {
+	limit := g.loginLimit
+	if limit == 0 {
+		limit = loginsPerMinute
+	}
+	if !g.loginRate.allow(clientIP(r, g.proxy), limit, time.Now()) {
 		fail(w, 429, "Too many login attempts")
 		return
 	}
@@ -83,7 +116,7 @@ func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		salt = make([]byte, 16)
 	}
-	hash := hashWith(anonymous, w, v.Password, salt)
+	hash := hashWith(ctx, anonymous, w, v.Password, salt)
 	if hash == nil {
 		return
 	}
@@ -105,7 +138,7 @@ func (g *gateway) login(w http.ResponseWriter, r *http.Request) {
  WHERE id=$1 AND enabled AND password_hash=$3 AND (blocked_until IS NULL OR blocked_until<=now())
  AND totp_secret IS NOT DISTINCT FROM $4
  AND (totp_secret IS NULL OR totp_step<$5 OR $6=ANY(recovery)) RETURNING id)
- INSERT INTO sessions(account,digest) SELECT id,$2 FROM success`, id, digest(token), want, sealed, step, backup)
+ INSERT INTO sessions(account,digest,expires) SELECT id,$2,session_deadline(now(),$7) FROM success`, id, digest(token), want, sealed, step, backup, role)
 	if err != nil {
 		dbError(w, err)
 		return
@@ -153,7 +186,7 @@ func (g *gateway) changePassword(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	current := passwordHash(w, v.CurrentPassword, salt)
+	current := passwordHash(ctx, w, v.CurrentPassword, salt)
 	if current == nil {
 		return
 	}
@@ -164,7 +197,7 @@ func (g *gateway) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	var fresh [16]byte
 	rand.Read(fresh[:])
-	hash := passwordHash(w, v.NewPassword, fresh[:])
+	hash := passwordHash(ctx, w, v.NewPassword, fresh[:])
 	if hash == nil {
 		return
 	}
@@ -210,7 +243,17 @@ func (g *gateway) sessionAdmin(r *http.Request) (allowed, factor bool) {
 	}
 	err := g.db.QueryRow(r.Context(), `SELECT a.role='admin',a.totp_secret IS NOT NULL FROM sessions s JOIN accounts a ON a.id=s.account
  WHERE s.digest=$1 AND s.expires>now() AND a.enabled`, digest(token)).Scan(&allowed, &factor)
+	if err == nil {
+		g.touch(r.Context(), token)
+	}
 	return err == nil && allowed, err == nil && factor
+}
+
+// touch moves the idle deadline of an active panel session forward. It writes
+// at most once a minute per session and never extends past 12 hours.
+func (g *gateway) touch(ctx context.Context, token string) {
+	_, _ = g.db.Exec(ctx, `UPDATE sessions s SET expires=session_deadline(s.created,a.role) FROM accounts a
+ WHERE a.id=s.account AND s.digest=$1 AND s.expires>now() AND s.expires<session_deadline(s.created,a.role)-interval '1 minute'`, digest(token))
 }
 func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
 	_, err := g.db.Exec(r.Context(), "DELETE FROM sessions WHERE digest=$1", digest(sessionToken(r)))
@@ -274,7 +317,7 @@ func (g *gateway) editAccount(w http.ResponseWriter, r *http.Request, id int, v 
 		}
 		var salt [16]byte
 		rand.Read(salt[:])
-		hash := passwordHash(w, v.Password, salt[:])
+		hash := passwordHash(r.Context(), w, v.Password, salt[:])
 		if hash == nil {
 			return
 		}

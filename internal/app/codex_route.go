@@ -122,6 +122,8 @@ type codexReply struct {
 	codex.ChatOptions
 	chat  bool
 	model string
+	// team limits routing to shared accounts and those of the team's members.
+	team int
 }
 
 // relayCodex walks the accounts in order. It moves on only before any byte has
@@ -130,9 +132,9 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 	var lastID int
 	for {
 		a := new(codexAccount)
-		err := g.db.QueryRow(r.Context(), `SELECT id,name,sealed FROM chatgpt_accounts
- WHERE id>$1 AND enabled AND (blocked_until IS NULL OR blocked_until<=now())
- ORDER BY id LIMIT 1`, lastID).Scan(&a.id, &a.name, &a.sealed)
+		err := g.db.QueryRow(r.Context(), `SELECT id,name,sealed FROM live_chatgpt
+ WHERE id>$1 AND (team_id IS NULL OR team_id=$2) AND (blocked_until IS NULL OR blocked_until<=now())
+ ORDER BY id LIMIT 1`, lastID, reply.team).Scan(&a.id, &a.name, &a.sealed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			break
 		}
@@ -219,7 +221,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 	var wait *int64
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	if g.db.QueryRow(ctx, "SELECT count(*),ceil(extract(epoch FROM min(blocked_until)-now()))::bigint FROM chatgpt_accounts WHERE enabled").Scan(&total, &wait) != nil || total == 0 {
+	if g.db.QueryRow(ctx, "SELECT count(*),ceil(extract(epoch FROM min(blocked_until)-now()))::bigint FROM live_chatgpt WHERE team_id IS NULL OR team_id=$1", reply.team).Scan(&total, &wait) != nil || total == 0 {
 		fail(w, 503, "No ChatGPT account available")
 		return 503
 	}

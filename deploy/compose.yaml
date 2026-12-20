@@ -1,0 +1,117 @@
+# Production stack for a release image: PostgreSQL, the gateway and Caddy with
+# automatic HTTPS. install.sh writes DOMAIN, CAMARADES_IMAGE and CAMARADES_VERSION to .env.
+name: camarades
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+networks:
+  default:
+    # IPv6 lets Docker forward IPv6 clients without its userland proxy, which
+    # would otherwise replace every client address with the bridge gateway.
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: "${CAMARADES_SUBNET:-172.30.47.0/24}"
+        - subnet: "${CAMARADES_SUBNET6:-fd4c:616d:6172::/64}"
+services:
+  init:
+    logging: *logs
+    image: alpine:3.25
+    network_mode: none
+    read_only: true
+    volumes:
+      - ./bootstrap.sh:/bootstrap.sh:ro
+      - secrets:/appkeys
+      - dbkey:/dbkey
+    command: ["sh", "/bootstrap.sh"]
+
+  db:
+    logging: *logs
+    image: postgres:19-alpine
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: camarades
+      POSTGRES_PASSWORD_FILE: /run/dbkey/rootpassword
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - ./database.sh:/docker-entrypoint-initdb.d/01-role.sh:ro
+      - pgdata:/var/lib/postgresql
+      - dbkey:/run/dbkey:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "camarades", "-d", "camarades"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    logging: *logs
+    image: "${CAMARADES_IMAGE:?set CAMARADES_IMAGE}:${CAMARADES_VERSION:?set CAMARADES_VERSION}"
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Public hosting: panel access only through accounts with 2FA.
+      ADMIN_TOKEN_ENABLED: "false"
+      TRUSTED_PROXY: "${CAMARADES_PROXY_IP:-172.30.47.10}/32"
+      HTTP_ADDR: "0.0.0.0:8080"
+      POSTGRES_HOST: db
+      UI_DIR: /ui
+      UPDATE_CHECK: "${UPDATE_CHECK:-true}"
+      UPDATE_REPOSITORY: "${UPDATE_REPOSITORY:-}"
+      PROVIDER_ALLOWED_NETWORKS: "${PROVIDER_ALLOWED_NETWORKS:-}"
+    volumes:
+      - secrets:/run/camarades:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777,nosuid,nodev,noexec
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 40s
+    networks:
+      default:
+        ipv4_address: "${CAMARADES_GATEWAY_IP:-172.30.47.20}"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+  proxy:
+    logging: *logs
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      DOMAIN: "${DOMAIN:?set DOMAIN}"
+      # A fixed IPv4 upstream keeps Caddy's peer address equal to TRUSTED_PROXY.
+      UPSTREAM: "${CAMARADES_GATEWAY_IP:-172.30.47.20}:8080"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    networks:
+      default:
+        ipv4_address: "${CAMARADES_PROXY_IP:-172.30.47.10}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  pgdata:
+  secrets:
+  dbkey:
+  caddy_data:
+  caddy_config:

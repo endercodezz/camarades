@@ -21,6 +21,10 @@
           ? 3
           : 0,
   );
+  const pendingOffers = $derived(
+    data.providers.filter((p) => p.status === "pending").length +
+      data.chatgpt.filter((c) => c.status === "pending").length,
+  );
   const counters = $derived([
     {
       label: t("Enabled providers"),
@@ -63,6 +67,21 @@
     </div>
   </Profile>
   <div class="content">
+    {#if pendingOffers}
+      <div class="setup row" role="status">
+        <div>
+          <b>{t("Offers awaiting approval")} · {pendingOffers}</b>
+          <p>
+            {t(
+              "Members offered provider keys or ChatGPT accounts. Check the address before approving: team requests will be sent there.",
+            )}
+          </p>
+        </div>
+        <button class="primary" onclick={() => navigate(1)}>
+          {t("Providers")}<Icon name="chevron" size={16} />
+        </button>
+      </div>
+    {/if}
     {#if data.release.update}
       <div class="setup row" role="status">
         <div>
@@ -70,7 +89,7 @@
           <p>
             {t("Installed")}
             {data.release.current}. {t(
-              "Update the gateway: git pull, then docker compose up -d --build.",
+              "Update on the server: sudo sh /opt/camarades/install.sh update. For a source checkout: git pull, then docker compose up -d --build.",
             )}
           </p>
         </div>

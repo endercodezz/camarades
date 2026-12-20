@@ -14,7 +14,7 @@ import (
 )
 
 func TestDisabledToken(t *testing.T) {
-	h := New(nil, "", "master", "", netip.Prefix{}, nil)
+	h := New(nil, Options{Master: "master"})
 	r := httptest.NewRequest("GET", "/admin/state", nil)
 	r.Header.Set("Authorization", "Bearer admin")
 	w := httptest.NewRecorder()
@@ -57,10 +57,39 @@ func TestLoginIsolation(t *testing.T) {
 	if !blocked {
 		t.Fatal("login rate not enforced")
 	}
-	anonymous <- struct{}{}
-	defer func() { <-anonymous }()
-	if passwordHash(httptest.NewRecorder(), "password", make([]byte, 16)) == nil {
+	for range cap(anonymous.slots) {
+		anonymous.slots <- struct{}{}
+	}
+	defer func() {
+		for range cap(anonymous.slots) {
+			<-anonymous.slots
+		}
+	}()
+	if passwordHash(t.Context(), httptest.NewRecorder(), "password", make([]byte, 16)) == nil {
 		t.Fatal("authenticated operation starved")
+	}
+}
+
+func TestHashQueue(t *testing.T) {
+	pool := &hashPool{slots: make(chan struct{}, 1), queue: 1}
+	pool.slots <- struct{}{}
+	// A queued caller gets the slot once it frees up instead of an immediate 429.
+	go func() { time.Sleep(100 * time.Millisecond); <-pool.slots }()
+	done := make(chan []byte)
+	go func() { done <- hashWith(t.Context(), pool, httptest.NewRecorder(), "password", make([]byte, 16)) }()
+	for pool.waiting.Load() != 1 {
+		time.Sleep(time.Millisecond)
+	}
+	// The queue holds one waiter, so the next caller is refused at once.
+	w := httptest.NewRecorder()
+	if hashWith(t.Context(), pool, w, "password", make([]byte, 16)) != nil || w.Code != 429 {
+		t.Fatal("full queue accepted a caller")
+	}
+	if <-done == nil {
+		t.Fatal("queued caller refused")
+	}
+	if pool.waiting.Load() != 0 || len(pool.slots) != 0 {
+		t.Fatal("slot or queue leaked")
 	}
 }
 

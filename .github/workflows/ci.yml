@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Go / PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: camarades
+          POSTGRES_DB: camarades
+          POSTGRES_PASSWORD: disposable-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U camarades -d camarades"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check formatting and dependencies
+        run: |
+          files="$(gofmt -l cmd internal)"
+          if [ -n "$files" ]; then printf '%s\n' "$files"; exit 1; fi
+          go mod download
+          go mod verify
+          go mod tidy -diff
+      - run: go vet ./...
+      - run: go build ./...
+      - name: Run all tests with race detection
+        env:
+          POSTGRES_HOST: 127.0.0.1
+          CAMARADES_TEST_PASSWORD: disposable-test-only
+        run: go test -count=1 -race -v ./...
+
+  frontend:
+    name: Svelte / TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  docker:
+    name: Docker Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: camarades-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose config --quiet
+      - run: docker compose up -d --build
+      - name: Verify gateway, UI and access control
+        run: |
+          base=http://127.0.0.1:8080
+          gateway="$(docker compose ps -aq gateway)"
+          test -n "$gateway"
+          for attempt in {1..45}; do
+            status="$(docker inspect --format '{{.State.Health.Status}}' "$gateway")"
+            if [ "$status" = healthy ]; then break; fi
+            sleep 2
+          done
+          if [ "$status" != healthy ]; then
+            echo "::error::Gateway did not become healthy within 90 seconds ($status)"
+            exit 1
+          fi
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/healthz")" = 204
+          curl -fsS "$base/" | grep -q Camarades
+          for route in admin/state me v1/models; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/$route")" = 401
+          done
+          docker compose exec -T gateway codex --version
+      - if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=20 gateway
+      - if: always()
+        run: docker compose down --volumes

@@ -6,6 +6,7 @@ import (
 )
 
 const snapshot = `SELECT json_build_object(
+ 'chatgpt',ARRAY(SELECT json_build_object('id',id,'name',name,'limits',limits,'checked',checked) FROM chatgpt_accounts ORDER BY id),
  'team', (SELECT json_build_object('name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END) FROM team WHERE id=1),
  'teams', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END) FROM team ORDER BY id),
  'accounts', ARRAY(SELECT json_build_object('id',id,'name',name,'team',team_id,'role',role,'enabled',enabled) FROM accounts ORDER BY name),

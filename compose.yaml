@@ -48,6 +48,8 @@ services:
     volumes:
       - secrets:/run/camarades:ro
     read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777,nosuid,nodev,noexec
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 40s

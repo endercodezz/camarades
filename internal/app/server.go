@@ -2,6 +2,7 @@ package app
 
 import (
 	"camarades/internal/adapter/postgres"
+	"camarades/internal/codex"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -17,10 +18,12 @@ import (
 )
 
 type gateway struct {
-	db     *postgres.DB
-	vault  cipher.AEAD
-	client *http.Client
-	slots  chan struct{}
+	codexSlot chan struct{}
+	runCodex  func(context.Context, []byte, func(codex.Prompt) error) (codex.Result, error)
+	db        *postgres.DB
+	vault     cipher.AEAD
+	client    *http.Client
+	slots     chan struct{}
 }
 
 func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
@@ -38,7 +41,7 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 	if err != nil {
 		panic(err)
 	}
-	g := &gateway{db, vault, client, make(chan struct{}, 64)}
+	g := &gateway{db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -55,12 +58,21 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 	mux.HandleFunc("GET /me", g.me)
 	api := http.NewServeMux()
 	api.HandleFunc("GET /admin/state", g.state)
+	api.HandleFunc("POST /admin/chatgpt/login", g.chatgpt)
+	api.HandleFunc("POST /admin/chatgpt/import", g.chatgpt)
+	api.HandleFunc("POST /admin/chatgpt/{id}/refresh", g.chatgpt)
+	api.HandleFunc("DELETE /admin/chatgpt/{id}", g.deleteChatGPT)
 	api.HandleFunc("POST /admin/{kind}", g.create)
 	api.HandleFunc("PATCH /admin/{kind}/{id}", g.update)
 	api.HandleFunc("DELETE /admin/{kind}/{id}", g.remove)
 	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
 		if (admin == "" || subtle.ConstantTimeCompare(digest(r.Header.Get("Authorization")), digest("Bearer "+admin)) != 1) && !g.sessionAdmin(r) {
 			fail(w, 401, "Admin token required")
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/admin/chatgpt/") {
+			r.Body = http.MaxBytesReader(w, r.Body, codex.MaxFile+1024)
+			api.ServeHTTP(w, r)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

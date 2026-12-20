@@ -24,7 +24,21 @@ export type Member = {
   keys: (Group & { id: number })[];
   models: Group[];
 };
+type LimitWindow = {
+  usedPercent: number;
+  windowDurationMins: number | null;
+  resetsAt: number | null;
+};
 export type Snapshot = {
+  chatgpt: {
+    id: number;
+    name: string;
+    checked: string;
+    limits: {
+      primary: LimitWindow | null;
+      secondary: LimitWindow | null;
+    } | null;
+  }[];
   teams: (Group & { id: number })[];
   accounts: (Item & { team: number; role: string })[];
   team: Group;

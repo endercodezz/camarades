@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -132,7 +133,14 @@ func (g *gateway) askCodex(ctx context.Context, a *codexAccount, url string, bod
 
 // relayCodex walks the accounts in order. It moves on only before any byte has
 // reached the client and only when an account is out of quota or signed out.
-func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string, body []byte, stream bool) int {
+// codexReply says which API shape the client expects back.
+type codexReply struct {
+	codex.ChatOptions
+	chat  bool
+	model string
+}
+
+func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string, body []byte, reply codexReply) int {
 	accounts, err := g.codexAccounts(r.Context())
 	if err != nil {
 		fail(w, 503, "Database unavailable")
@@ -168,17 +176,49 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			g.skipCodex(a.id, time.Now().Add(5*time.Minute))
 			continue
 		}
-		defer resp.Body.Close()
-		if stream || resp.StatusCode >= 300 {
-			if resp.StatusCode < 300 {
-				resp.Header.Set("Content-Type", "text/event-stream")
+		if resp.StatusCode < 300 {
+			// A stream can still report an exhausted account before its first
+			// output. Hold that prefix back so the request can move on unnoticed.
+			stream, failure, err := codex.Peek(resp.Body)
+			if err != nil {
+				resp.Body.Close()
+				status := exchangeStatus(r.Context(), err)
+				if status != 499 {
+					fail(w, 502, "Provider unavailable")
+				}
+				return status
 			}
+			if failure != nil && codex.LimitReached(failure) {
+				resp.Body.Close()
+				g.skipCodex(a.id, codex.Blocked(failure, 0, time.Now()))
+				continue
+			}
+			resp.Body = struct {
+				io.Reader
+				io.Closer
+			}{stream, resp.Body}
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			return g.pass(r.Context(), w, resp)
+		}
+		if reply.chat && reply.Stream {
+			return g.streamChat(r.Context(), w, resp.Body, reply)
+		}
+		if reply.Stream {
+			resp.Header.Set("Content-Type", "text/event-stream")
 			return g.pass(r.Context(), w, resp)
 		}
 		data, err := codex.Collect(resp.Body)
+		if err == nil && reply.chat {
+			data, err = codex.ChatResult(data, reply.model)
+		}
 		if err != nil {
-			fail(w, 502, "Provider unavailable")
-			return 502
+			status := exchangeStatus(r.Context(), err)
+			if status != 499 {
+				fail(w, 502, "Provider unavailable")
+			}
+			return status
 		}
 		send(w, 200, json.RawMessage(data))
 		return 200
@@ -196,4 +236,31 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 	}
 	fail(w, 429, "All ChatGPT accounts are paused")
 	return 429
+}
+
+// The client went away; nothing more can be sent.
+var gone = errors.New("client disconnected")
+
+// streamChat re-encodes Codex events as Chat Completions chunks, flushing each.
+func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, body io.Reader, reply codexReply) int {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(200)
+	flush := http.NewResponseController(w)
+	write := func(data []byte) error {
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil || flush.Flush() != nil {
+			return gone
+		}
+		return nil
+	}
+	err := codex.ChatStream(body, reply.model, reply.Usage, write)
+	if err == nil {
+		return 200
+	}
+	if errors.Is(err, gone) || ctx.Err() != nil {
+		return 499
+	}
+	// Headers are already sent, so report the failure inside the stream.
+	_ = write([]byte(`{"error":{"message":"Provider rejected request","type":"Bad Gateway"}}`))
+	return 502
 }

@@ -2,6 +2,7 @@
   import { t, locale, switchLanguage, message } from "./lib/i18n.svelte";
   import Icon from "./lib/Icon.svelte";
   import Logs from "./lib/Logs.svelte";
+  import Chat from "./lib/Chat.svelte";
   import ChatGPT from "./lib/ChatGPT.svelte";
   import Resources from "./lib/Resources.svelte";
   import Factor from "./lib/Factor.svelte";
@@ -21,6 +22,7 @@
     t("Logs"),
     t("Settings"),
     t("Data"),
+    t("Test chat"),
   ]);
   const icons = [
     "overview",
@@ -31,11 +33,13 @@
     "logs",
     "settings",
     "records",
+    "chat",
   ];
   let page = $state<number>(0);
   let token = $state(""),
     error = $state(""),
     issued = $state(""),
+    chatKey = $state(""),
     busy = $state(false);
   let data = $state<Snapshot>();
   let passwordChanged = $state(false);
@@ -111,6 +115,7 @@
         if (result?.key || result?.password) {
           issuedPassword = !!result.password;
           issued = result.password ?? result.key ?? "";
+          if (result.key) chatKey = result.key;
         }
       }
       await refresh();
@@ -150,6 +155,7 @@
     password = "";
     username = "";
     member = undefined;
+    chatKey = "";
     twoFactor = false;
     code = "";
     token = "";
@@ -241,6 +247,8 @@
     {#if error}<p role="alert">{message(error)}</p>{/if}
     {@render passwordForm()}
     <MemberPage info={member} />
+    <h2>{t("Test chat")}</h2>
+    <Chat bind:key={chatKey} />
   </main>
 {:else if !data}
   <div class="login">
@@ -427,6 +435,8 @@
           <Logs entries={data.logs} />
         {:else if page === 7}
           <Records {data} {save} />
+        {:else if page === 8}
+          <Chat bind:key={chatKey} />
         {:else}
           {@render passwordForm()}
           <Teams {save} {data} />

@@ -1,4 +1,29 @@
 const ru = {
+  "Test chat": "Тестовый чат",
+  "Requests use your Camarades key and count toward its limits. The key and messages stay on this page only.":
+    "Запросы идут с вашим ключом Camarades и расходуют его лимиты. Ключ и переписка хранятся только на этой странице.",
+  "Camarades API key": "API-ключ Camarades",
+  "Load models": "Загрузить модели",
+  You: "Вы",
+  Message: "Сообщение",
+  Send: "Отправить",
+  Stop: "Остановить",
+  "Clear chat": "Очистить чат",
+  "Waiting for a reply…": "Ожидание ответа…",
+  "The response was interrupted": "Ответ прервался",
+  "The model returned no text": "Модель не вернула текст",
+  "Invalid API key": "Неверный или отключённый API-ключ",
+  "Daily request quota reached": "Суточный лимит запросов исчерпан",
+  "Model unavailable for this endpoint": "Модель недоступна",
+  "Provider rejected request":
+    "Провайдер отклонил запрос. Проверьте ID модели и доступ к ней.",
+  "Provider unavailable": "Провайдер недоступен",
+  "Provider credentials unavailable": "Не удалось расшифровать ключ провайдера",
+  "All ChatGPT accounts are paused":
+    "Все аккаунты ChatGPT на паузе до сброса лимитов",
+  "No ChatGPT account available": "Нет доступных аккаунтов ChatGPT",
+  "Database unavailable": "База данных недоступна",
+  "Invalid request": "Некорректный запрос",
   "Add user": "Добавить пользователя",
   "Save this password now. It appears once.":
     "Сохраните пароль сейчас. Он показывается только один раз.",

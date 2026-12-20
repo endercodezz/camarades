@@ -32,7 +32,8 @@ func (g *gateway) models(w http.ResponseWriter, r *http.Request) {
 	}
 	var data json.RawMessage
 	err := g.db.QueryRow(r.Context(), `SELECT json_build_object('object','list','data',ARRAY(
- SELECT json_build_object('id',m.name,'object','model','created',0,'owned_by','camarades')
+ SELECT json_build_object('id',m.name,'object','model','created',0,'owned_by','camarades',
+ 'endpoint',CASE p.protocol WHEN 'codex' THEN 'responses' WHEN 'anthropic' THEN 'messages' ELSE 'chat/completions' END)
  FROM models m JOIN providers p ON p.id=m.provider WHERE m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$1) ORDER BY m.name))`, id).Scan(&data)
 	if err != nil {
 		dbError(w, err)

@@ -130,9 +130,10 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	var base, upstream string
 	var sealed []byte
+	var team int
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol='anthropic' AND $5)) AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream)
+	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,''),m.team_id FROM live_providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol='anthropic' AND $5)) AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream, &team)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
@@ -160,7 +161,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		payload["model"], _ = json.Marshal(upstream)
 	}
 	if protocol == "codex" {
-		reply := codexReply{chat: path == "/chat/completions", model: model}
+		reply := codexReply{chat: path == "/chat/completions", model: model, team: team}
 		var body []byte
 		if reply.chat {
 			body, reply.ChatOptions, err = codex.ChatRequest(payload)

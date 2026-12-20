@@ -14,6 +14,12 @@ import (
 // Serialize CLI runs per gateway to bound resource use and prevent simultaneous
 // refreshes of one local credential. The request owns the subprocess lifetime.
 func (g *gateway) chatgpt(w http.ResponseWriter, r *http.Request) {
+	g.connectChatGPT(w, r, r.URL.Path == "/admin/chatgpt/login", nil)
+}
+
+// connectChatGPT signs in, imports or refreshes an account. A member's new
+// account waits for approval and serves only that member's team.
+func (g *gateway) connectChatGPT(w http.ResponseWriter, r *http.Request, device bool, from *offerer) {
 	slot := g.codexSlot
 	if r.PathValue("id") != "" {
 		slot = g.refreshSlot
@@ -29,7 +35,6 @@ func (g *gateway) chatgpt(w http.ResponseWriter, r *http.Request) {
 	var raw, previous []byte
 	var id int
 	var err error
-	device := r.URL.Path == "/admin/chatgpt/login"
 	if key := r.PathValue("id"); key != "" {
 		id, err = strconv.Atoi(key)
 		if err != nil || id < 1 {
@@ -47,12 +52,28 @@ func (g *gateway) chatgpt(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		var input struct {
-			Name string
-			Auth json.RawMessage
+			Name    string
+			Auth    json.RawMessage
+			Consent bool
 		}
 		if json.NewDecoder(r.Body).Decode(&input) != nil || len(input.Name) > 120 || strings.TrimSpace(input.Name) == "" {
 			fail(w, 400, "Enter an account label")
 			return
+		}
+		if from != nil && !input.Consent {
+			fail(w, 400, "Confirm the sharing terms")
+			return
+		}
+		if from != nil {
+			var offers int
+			if err = g.db.QueryRow(r.Context(), "SELECT count(*) FROM chatgpt_accounts WHERE owner=$1 AND status<>'rejected'", from.id).Scan(&offers); err != nil {
+				dbError(w, err)
+				return
+			}
+			if offers >= maxChatGPTOffers {
+				fail(w, 409, "Offer limit reached")
+				return
+			}
 		}
 		name = strings.TrimSpace(input.Name)
 		if !device {
@@ -96,12 +117,15 @@ func (g *gateway) chatgpt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sealed := g.vault.Seal(nil, nil, result.Cache, []byte("codex:"+name))
-	if id == 0 {
+	if id == 0 && from != nil {
+		err = g.db.QueryRow(ctx, `INSERT INTO chatgpt_accounts(name,sealed,limits,owner,team_id,status,consented)
+ VALUES($1,$2,$3,$4,$5,'pending',now()) RETURNING id`, name, sealed, result.Limits, from.id, from.team).Scan(&id)
+	} else if id == 0 {
 		err = g.db.QueryRow(ctx, "INSERT INTO chatgpt_accounts(name,sealed,limits) VALUES($1,$2,$3) RETURNING id", name, sealed, result.Limits).Scan(&id)
 	} else {
 		err = g.db.QueryRow(ctx, "UPDATE chatgpt_accounts SET sealed=$1,limits=$2,checked=now(),blocked_until=NULL WHERE id=$3 AND sealed=$4 RETURNING id", sealed, result.Limits, id, previous).Scan(&id)
 	}
-	if err == nil {
+	if err == nil && from == nil {
 		_, err = g.db.Exec(ctx, codexProvider)
 	}
 	if err != nil {

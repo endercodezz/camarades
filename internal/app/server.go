@@ -95,6 +95,15 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	mux.HandleFunc("POST /auth/logout-others", g.logoutOthers)
 	mux.HandleFunc("POST /auth/password", g.changePassword)
 	mux.HandleFunc("GET /me", g.me)
+	mux.HandleFunc("POST /me/providers", g.offerProvider)
+	mux.HandleFunc("POST /me/chatgpt/{action}", g.offerChatGPT)
+	mux.HandleFunc("DELETE /me/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if kind := r.PathValue("kind"); kind != "providers" && kind != "chatgpt" {
+			fail(w, 404, "Unknown resource")
+			return
+		}
+		g.withdraw(w, r)
+	})
 	api := http.NewServeMux()
 	api.HandleFunc("GET /admin/state", g.state)
 	api.HandleFunc("POST /admin/accounts/{id}/unlock", g.unlockAccount)
@@ -102,6 +111,8 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	api.HandleFunc("POST /admin/chatgpt/login", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/import", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/refresh", g.chatgpt)
+	api.HandleFunc("POST /admin/chatgpt/{id}/{decision}", g.decide)
+	api.HandleFunc("POST /admin/providers/{id}/{decision}", g.decide)
 	api.HandleFunc("DELETE /admin/chatgpt/{id}", g.deleteChatGPT)
 	api.HandleFunc("PATCH /admin/chatgpt/{id}", g.toggleChatGPT)
 	api.HandleFunc("POST /admin/{kind}", g.create)

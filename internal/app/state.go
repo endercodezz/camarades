@@ -7,7 +7,7 @@ import (
 )
 
 const snapshot = `SELECT json_build_object(
- 'chatgpt',ARRAY(SELECT json_build_object('id',id,'name',name,'limits',limits,'checked',checked,'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END) FROM chatgpt_accounts ORDER BY id),
+ 'chatgpt',ARRAY(SELECT json_build_object('id',id,'name',name,'limits',limits,'checked',checked,'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END,'status',status,'owner',(SELECT name FROM accounts WHERE id=chatgpt_accounts.owner),'team',team_id,'consented',consented) FROM chatgpt_accounts ORDER BY status='pending' DESC, id),
  'team', (SELECT json_build_object('name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END) FROM team WHERE id=1),
  'teams', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END) FROM team ORDER BY id),
  'accounts', ARRAY(SELECT json_build_object('id',id,'name',name,'team',team_id,'role',role,'enabled',enabled,
@@ -15,8 +15,8 @@ const snapshot = `SELECT json_build_object(
    'sessions',coalesce(active.total,0))
    FROM accounts LEFT JOIN (SELECT account,count(*) AS total FROM sessions WHERE expires>now() GROUP BY account) active
    ON active.account=accounts.id ORDER BY name),
- 'providers', ARRAY(SELECT json_build_object('id',id,'name',name,'base',base,'protocol',protocol,'enabled',enabled) FROM providers ORDER BY id DESC),
- 'models', ARRAY(SELECT json_build_object('id',m.id,'name',m.name,'provider',p.name,'team',m.team_id,'upstream',m.upstream,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,'enabled',m.enabled,'available',p.enabled AND m.enabled) FROM models m JOIN providers p ON m.provider=p.id ORDER BY m.name),
+ 'providers', ARRAY(SELECT json_build_object('id',id,'name',name,'base',base,'protocol',protocol,'enabled',enabled,'status',status,'owner',(SELECT name FROM accounts WHERE id=providers.owner),'consented',consented) FROM providers ORDER BY status='pending' DESC, id DESC),
+ 'models', ARRAY(SELECT json_build_object('id',m.id,'name',m.name,'provider',p.name,'team',m.team_id,'upstream',m.upstream,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,'enabled',m.enabled,'available',m.enabled AND EXISTS(SELECT 1 FROM live_providers l WHERE l.id=p.id)) FROM models m JOIN providers p ON m.provider=p.id ORDER BY m.name),
  'keys', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'enabled',enabled,'team',team_id,'account',account) FROM api_keys ORDER BY id DESC),
  'usage', ARRAY(SELECT json_build_object('date',d::date,'count',count(r.id),'errors',count(*) FILTER(WHERE status>=400)) FROM generate_series(current_date-6,current_date,interval '1 day') d LEFT JOIN requests r ON started>=d AND started<d+interval '1 day' GROUP BY d ORDER BY d),
  'logs', ARRAY(SELECT json_build_object('id',r.id::text,'started',started,'name',k.name,'member',k.id,'model',model,'endpoint',endpoint,'status',status,'ms',ms,'detail',detail,'charged',charged) FROM requests r JOIN api_keys k ON k.id=r.member ORDER BY r.id DESC LIMIT 100)
@@ -52,7 +52,7 @@ func (g *gateway) models(w http.ResponseWriter, r *http.Request) {
 	err := g.db.QueryRow(r.Context(), `SELECT json_build_object('object','list','data',ARRAY(
  SELECT json_build_object('id',m.name,'object','model','created',0,'owned_by','camarades',
  'endpoint',CASE p.protocol WHEN 'codex' THEN 'responses' WHEN 'anthropic' THEN 'messages' ELSE 'chat/completions' END)
- FROM models m JOIN providers p ON p.id=m.provider WHERE m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$1) ORDER BY m.name))`, id).Scan(&data)
+ FROM models m JOIN live_providers p ON p.id=m.provider WHERE m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$1) ORDER BY m.name))`, id).Scan(&data)
 	if err != nil {
 		dbError(w, err)
 		return
@@ -70,7 +70,11 @@ func (g *gateway) me(w http.ResponseWriter, r *http.Request) {
  FROM api_keys k WHERE k.account=a.id AND k.enabled ORDER BY k.id),
  'models',ARRAY(SELECT json_build_object('name',m.name,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,
  'remaining',greatest(0,m.daily-CASE WHEN m.day=current_date THEN m.used ELSE 0 END))
- FROM models m JOIN providers p ON p.id=m.provider WHERE m.team_id=t.id AND m.enabled AND p.enabled ORDER BY m.name))
+ FROM models m JOIN live_providers p ON p.id=m.provider WHERE m.team_id=t.id AND m.enabled ORDER BY m.name),
+ 'offers',json_build_object(
+  'providers',ARRAY(SELECT json_build_object('id',p.id,'name',p.name,'base',p.base,'protocol',p.protocol,'status',p.status,'enabled',p.enabled,
+   'models',ARRAY(SELECT m.name FROM models m WHERE m.provider=p.id ORDER BY m.name)) FROM providers p WHERE p.owner=a.id ORDER BY p.id),
+  'chatgpt',ARRAY(SELECT json_build_object('id',c.id,'name',c.name,'status',c.status,'enabled',c.enabled) FROM chatgpt_accounts c WHERE c.owner=a.id ORDER BY c.id)))
  FROM sessions s JOIN accounts a ON a.id=s.account JOIN team t ON a.team_id=t.id
  WHERE a.enabled AND s.expires>now() AND s.digest=$1`, digest(sessionToken(r))).Scan(&data)
 	if err != nil {

@@ -402,6 +402,49 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("POST", "/auth/totp/enable", guarded, fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["guarded"], enable), 200)
 	call("GET", "/admin/state", guarded, "", 200)
 	testSessionIdle(t, db, call, guarded)
+	testOffers(t, call, login, up.URL, guarded)
+}
+
+// Members offer provider keys; only approved offers route requests.
+func testOffers(t *testing.T, call func(method, path, token, body string, status int) string, login func(name, password string) string, upstream, admin string) {
+	t.Helper()
+	var account struct {
+		ID       int
+		Password string
+	}
+	if json.Unmarshal([]byte(call("POST", "/admin/accounts", "admin", `{"name":"sharer"}`, 201)), &account) != nil || account.ID == 0 {
+		t.Fatal("account not created")
+	}
+	var key struct{ Key string }
+	if json.Unmarshal([]byte(call("POST", "/admin/keys", "admin", fmt.Sprintf(`{"name":"sharer","account":%d,"daily":30}`, account.ID), 201)), &key) != nil || key.Key == "" {
+		t.Fatal("key not issued")
+	}
+	member := login("sharer", account.Password)
+	offer := func(name, model string, consent bool) string {
+		return fmt.Sprintf(`{"name":%q,"base":"%s/v1","protocol":"openai","secret":"provider-secret","models":[%q],"consent":%t}`, name, upstream, model, consent)
+	}
+	call("POST", "/me/providers", member, offer("shared", "offered", false), 400)
+	call("POST", "/me/providers", admin, offer("shared", "offered", true), 401)
+	call("POST", "/me/chatgpt/import", member, `{"name":"mine","auth":{}}`, 400)
+	var created struct{ ID int }
+	if json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("shared", "offered", true), 201)), &created) != nil || created.ID == 0 {
+		t.Fatal("offer not created")
+	}
+	if !strings.Contains(call("GET", "/me", member, "", 200), "pending") {
+		t.Error("pending offer missing from profile")
+	}
+	chat := func(status int) { call("POST", "/v1/chat/completions", key.Key, `{"model":"offered"}`, status) }
+	chat(404)
+	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), "admin", "", 204)
+	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), "admin", "", 404)
+	chat(200)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 204)
+	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 404)
+	chat(404)
+	for i := range maxProviderOffers {
+		call("POST", "/me/providers", member, offer(fmt.Sprintf("extra-%d", i), fmt.Sprintf("extra-%d", i), true), 201)
+	}
+	call("POST", "/me/providers", member, offer("too-many", "too-many", true), 409)
 }
 
 // Sessions slide with activity, expire when idle and never pass 12 hours.

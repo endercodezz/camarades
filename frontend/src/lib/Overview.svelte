@@ -89,7 +89,7 @@
           <p>
             {t("Installed")}
             {data.release.current}. {t(
-              "Update the gateway: git pull, then docker compose up -d --build.",
+              "Update on the server: sudo sh /opt/camarades/install.sh update. For a source checkout: git pull, then docker compose up -d --build.",
             )}
           </p>
         </div>

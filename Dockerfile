@@ -6,14 +6,14 @@ COPY cmd ./cmd
 COPY internal ./internal
 RUN CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /gateway ./cmd/app
 
-FROM node:24-alpine AS frontend
+FROM node:26-alpine AS frontend
 WORKDIR /src
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run check && npm run build
 
-FROM node:24-alpine AS codex
+FROM node:26-alpine AS codex
 WORKDIR /cli
 COPY cli/package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund \

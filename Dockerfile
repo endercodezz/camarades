@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS backend
+FROM golang:1.27-alpine AS backend
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=bind,source=.,target=/context GOPROXY=file:///context/.tmp/build-cache,https://proxy.golang.org,direct go mod download

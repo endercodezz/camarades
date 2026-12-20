@@ -318,7 +318,13 @@
   {@render feedback()}
 {/if}
 {#if member}
-  <MemberPage info={member} refresh={refreshButton} security={passwordForm} />
+  <MemberPage
+    info={member}
+    refresh={refreshButton}
+    security={passwordForm}
+    {token}
+    {save}
+  />
 {:else if setup}
   <main class="wrap shell">
     <section class="panel box factor-required">

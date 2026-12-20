@@ -1,4 +1,38 @@
 const ru = {
+  "After approval your account serves your team. When it reaches its limit, requests move to the next account.":
+    "После одобрения аккаунт обслуживает вашу команду. Когда его лимит исчерпан, запросы переходят к следующему аккаунту.",
+  "After approval, requests from your team to these models use your key and are billed to your provider account. Nobody, including administrators, can see the key. Make sure the provider’s terms allow team use.":
+    "После одобрения запросы вашей команды к этим моделям идут с вашим ключом и оплачиваются с вашего счёта у провайдера. Ключ никто не видит, даже администраторы. Убедитесь, что условия провайдера разрешают использование командой.",
+  Approve: "Одобрить",
+  "Approve? Team requests to these models will be sent to":
+    "Одобрить? Запросы команды к этим моделям будут отправляться на",
+  Approved: "Одобрено",
+  "Awaiting approval": "Ждёт одобрения",
+  "ChatGPT account": "Аккаунт ChatGPT",
+  Details: "Подробности",
+  "HTTPS base URL": "Базовый HTTPS URL",
+  "I agree that my team will use this key at my expense.":
+    "Я согласен, что команда будет пользоваться этим ключом за мой счёт.",
+  "I understand the account may be banned and agree to share it with my team.":
+    "Я понимаю, что аккаунт могут заблокировать, и соглашаюсь поделиться им с командой.",
+  "Members offered provider keys or ChatGPT accounts. Check the address before approving: team requests will be sent there.":
+    "Участники предложили ключи провайдеров или аккаунты ChatGPT. Перед одобрением проверьте адрес: туда будут уходить запросы команды.",
+  "Model IDs, comma-separated": "ID моделей через запятую",
+  "My offers": "Мои предложения",
+  "Offer key": "Предложить ключ",
+  "Offer your own provider key or ChatGPT account to your team. An administrator approves each offer before teammates can use it. You can withdraw it at any time.":
+    "Предложите команде свой ключ провайдера или аккаунт ChatGPT. Администратор одобряет каждое предложение, прежде чем им смогут пользоваться другие. Отозвать его можно в любой момент.",
+  "Offered by": "Предложил",
+  "Offers awaiting approval": "Предложения ждут одобрения",
+  "Provider key": "Ключ провайдера",
+  Reject: "Отклонить",
+  Rejected: "Отклонено",
+  "Share access": "Поделиться доступом",
+  "Sharing a ChatGPT account with other people may violate OpenAI’s terms of use. OpenAI can limit or permanently ban the account. Your teammates’ requests will spend your subscription limits. You share the account at your own risk.":
+    "Передача аккаунта ChatGPT другим людям может нарушать условия использования OpenAI. OpenAI может ограничить или навсегда заблокировать аккаунт. Запросы участников команды расходуют лимиты вашей подписки. Вы делитесь аккаунтом на свой риск.",
+  Withdraw: "Отозвать",
+  "Confirm the sharing terms": "Подтвердите условия передачи доступа",
+  "Offer limit reached": "Достигнут лимит предложений",
   "Your session ended after inactivity. Sign in again.":
     "Сеанс завершён из-за бездействия. Войдите снова.",
   "Enable two-factor authentication": "Включите двухфакторную аутентификацию",

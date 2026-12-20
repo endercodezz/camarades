@@ -12,12 +12,18 @@
     active,
     accounts,
     save,
+    endpoint = "/admin/chatgpt/",
+    consent = false,
   }: {
     token: string;
     active: boolean;
     accounts: Snapshot["chatgpt"];
     save: (path?: string, method?: string, body?: object) => Promise<boolean>;
+    // Members connect through their own endpoint and must accept the terms.
+    endpoint?: string;
+    consent?: boolean;
   } = $props();
+  const member = $derived(endpoint !== "/admin/chatgpt/");
   let name = $state(""),
     error = $state(""),
     code = $state(""),
@@ -49,14 +55,14 @@
           throw new Error("Invalid Codex auth.json");
         }
       }
-      const response = await fetch("/admin/chatgpt/" + path, {
+      const response = await fetch(endpoint + path, {
         method: "POST",
         redirect: "error",
         headers: {
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name, auth }),
+        body: JSON.stringify(member ? { name, auth, consent } : { name, auth }),
         signal: control.signal,
       });
       if (!response.ok) throw new Error((await response.json()).error.message);
@@ -102,9 +108,13 @@
 <section>
   <h2>ChatGPT · Codex</h2>
   <p>
-    {t(
-      "Publish a model on the ChatGPT Codex provider to use these accounts with team API keys. Accounts are used from top to bottom. When one reaches its limit, requests move to the next.",
-    )}
+    {member
+      ? t(
+          "After approval your account serves your team. When it reaches its limit, requests move to the next account.",
+        )
+      : t(
+          "Publish a model on the ChatGPT Codex provider to use these accounts with team API keys. Accounts are used from top to bottom. When one reaches its limit, requests move to the next.",
+        )}
   </p>
   <form
     class="inline"
@@ -125,10 +135,12 @@
     {#if pending}
       <button type="button" onclick={cancel}>{t("Cancel")}</button>
     {:else}
-      <button class="primary">{t("Sign in with ChatGPT")}</button>
+      <button class="primary" disabled={member && !consent}
+        >{t("Sign in with ChatGPT")}</button
+      >
       <button
         type="button"
-        disabled={!name.trim()}
+        disabled={!name.trim() || (member && !consent)}
         onclick={() => upload.click()}
       >
         {t("Import auth.json")}
@@ -169,7 +181,11 @@
         <tbody>
           {#each accounts as account (account.id)}
             <tr {@attach highlight}>
-              <td>{account.name}</td><td>
+              <td>
+                {account.name}{#if account.owner}<br /><small class="detail"
+                    >{t("Offered by")} {account.owner}</small
+                  >{/if}
+              </td><td>
                 {#if account.limits?.primary || account.limits?.secondary}
                   {#each [account.limits.primary, account.limits.secondary] as win}
                     {#if win}<div>
@@ -185,7 +201,11 @@
                 {formatDateTime(account.checked)}
               </td>
               <td>
-                {!account.enabled
+                {account.status !== "approved"
+                  ? account.status === "pending"
+                    ? t("Awaiting approval")
+                    : t("Rejected")
+                  : !account.enabled
                   ? t("Disabled")
                   : account.paused
                     ? t("Paused until") + " " + formatDateTime(account.paused)
@@ -193,6 +213,23 @@
               </td>
               <td>
                 <div class="actions">
+                  {#if account.status === "pending"}
+                    <button
+                      class="primary"
+                      disabled={!!pending}
+                      onclick={() =>
+                        save("chatgpt/" + account.id + "/approve", "POST")}
+                    >
+                      {t("Approve")}
+                    </button>
+                    <button
+                      disabled={!!pending}
+                      onclick={() =>
+                        save("chatgpt/" + account.id + "/reject", "POST")}
+                    >
+                      {t("Reject")}
+                    </button>
+                  {/if}
                   <button
                     disabled={!!pending}
                     onclick={() =>

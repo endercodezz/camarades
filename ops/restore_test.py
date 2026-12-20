@@ -95,6 +95,8 @@ services:
     environment:
       SSL_CERT_FILE: /fixture.pem
       ADMIN_TOKEN_ENABLED: "false"
+      # The fixture provider runs on the Docker host, an internal address.
+      PROVIDER_ALLOWED_NETWORKS: "172.16.0.0/12"
     volumes:
       - ./.tmp/restore/cert.pem:/fixture.pem:ro
 """)

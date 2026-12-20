@@ -1,5 +1,12 @@
 export type Item = { id: number; name: string; enabled: boolean };
-export type Provider = Item & { protocol: string; base: string };
+export type OfferStatus = "pending" | "approved" | "rejected";
+export type Provider = Item & {
+  protocol: string;
+  base: string;
+  status: OfferStatus;
+  owner: string | null;
+  consented: string | null;
+};
 export type Model = Item &
   Quota & {
     team: number;
@@ -26,6 +33,23 @@ export type Member = {
   team: Group;
   keys: (Group & { id: number })[];
   models: Group[];
+  offers: {
+    providers: {
+      id: number;
+      name: string;
+      base: string;
+      protocol: string;
+      status: OfferStatus;
+      enabled: boolean;
+      models: string[];
+    }[];
+    chatgpt: {
+      id: number;
+      name: string;
+      status: OfferStatus;
+      enabled: boolean;
+    }[];
+  };
 };
 type LimitWindow = {
   usedPercent: number;
@@ -49,6 +73,10 @@ export type Snapshot = {
     checked: string;
     enabled: boolean;
     paused: string | null;
+    status: OfferStatus;
+    owner: string | null;
+    team: number | null;
+    consented: string | null;
     limits: {
       primary: LimitWindow | null;
       secondary: LimitWindow | null;

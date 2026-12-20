@@ -165,7 +165,9 @@
                   item
                     ? data.accounts.find((a) => a.id === item.account)?.name
                     : item.provider}
-                </small>{/if}{#if kind === "keys"}
+                </small>{/if}{#if "owner" in item && item.owner}<br /><small
+                  class="detail">{t("Offered by")} {item.owner}</small
+                >{/if}{#if kind === "keys"}
                 · {item.id}{/if}
             </td>
             <td
@@ -204,7 +206,11 @@
                   },
                 ]}
               >
-                {!item.enabled
+                {"status" in item && item.status !== "approved"
+                  ? item.status === "pending"
+                    ? t("Awaiting approval")
+                    : t("Rejected")
+                  : !item.enabled
                   ? t("Disabled")
                   : "available" in item && !item.available
                     ? t("Provider off")
@@ -213,6 +219,31 @@
             </td>
             <td>
               <div class="actions">
+                {#if "status" in item && item.status === "pending"}
+                  <button
+                    class="primary"
+                    onclick={async () => {
+                      if (
+                        await confirmAction(
+                          t(
+                            "Approve? Team requests to these models will be sent to",
+                          ) +
+                            " " +
+                            item.base,
+                        )
+                      )
+                        save("providers/" + item.id + "/approve", "POST");
+                    }}
+                  >
+                    {t("Approve")}
+                  </button>
+                  <button
+                    onclick={() =>
+                      save("providers/" + item.id + "/reject", "POST")}
+                  >
+                    {t("Reject")}
+                  </button>
+                {/if}
                 <button
                   onclick={() =>
                     save(kind + "/" + item.id, "PATCH", {

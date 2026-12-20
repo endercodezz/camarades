@@ -58,13 +58,14 @@ def code(step):
 password = run(*source, "exec", "-T", "gateway", "camarades", "init-admin", "operator").decode().strip()
 login = dict(name="operator", password=password)
 token = post(8080, "auth/login", login)["token"]
+# The panel opens to an administrator only after 2FA is enabled.
+secret = post(8080, "auth/totp/setup", {}, token)["secret"]
+initial_step = int(time.time()/30)
+post(8080, "auth/totp/enable", dict(password=password, code=code(initial_step)), token)
 provider = post(8080, "admin/providers", dict(name="fixture", protocol="openai",
                 base="https://fixture.local:9443/v1", secret="fixture"), token)
 post(8080, "admin/models", dict(name="check", provider=provider["id"]), token)
 key = post(8080, "admin/keys", dict(name="member", account=1, daily=10), token)["key"]
-secret = post(8080, "auth/totp/setup", {}, token)["secret"]
-initial_step = int(time.time()/30)
-post(8080, "auth/totp/enable", dict(password=password, code=code(initial_step)), token)
 run("sh", "ops/backup.sh", str(work))
 archive = run(*source, "run", "--rm", "-T", "--no-deps", "init", "tar", "-C", "/appkeys", "-cf", "-", ".")
 

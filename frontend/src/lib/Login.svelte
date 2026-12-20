@@ -60,9 +60,13 @@
         auth.role === "user"
           ? await request<Member>(session, "/me")
           : undefined;
+      // An administrator without 2FA is sent to its setup before the panel.
       const data =
-        auth.role === "admin" ? await request<Snapshot>(session) : undefined;
-      if (!data && !member) throw new Error("Request failed");
+        auth.role === "admin" && auth.twoFactor
+          ? await request<Snapshot>(session)
+          : undefined;
+      if (!data && !member && auth.role !== "admin")
+        throw new Error("Request failed");
       if (closed) return;
       enter(session, auth.twoFactor, data, member);
       session = "";

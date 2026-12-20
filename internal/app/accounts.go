@@ -201,15 +201,16 @@ func sessionToken(r *http.Request) string {
 	return token
 }
 
-func (g *gateway) sessionAdmin(r *http.Request) bool {
+// sessionAdmin reports whether the panel session belongs to an enabled
+// administrator and whether that administrator has a second factor.
+func (g *gateway) sessionAdmin(r *http.Request) (allowed, factor bool) {
 	token := sessionToken(r)
 	if token == "" {
-		return false
+		return false, false
 	}
-	var allowed bool
-	err := g.db.QueryRow(r.Context(), `SELECT a.role='admin' FROM sessions s JOIN accounts a ON a.id=s.account
- WHERE s.digest=$1 AND s.expires>now() AND a.enabled`, digest(token)).Scan(&allowed)
-	return err == nil && allowed
+	err := g.db.QueryRow(r.Context(), `SELECT a.role='admin',a.totp_secret IS NOT NULL FROM sessions s JOIN accounts a ON a.id=s.account
+ WHERE s.digest=$1 AND s.expires>now() AND a.enabled`, digest(token)).Scan(&allowed, &factor)
+	return err == nil && allowed, err == nil && factor
 }
 func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
 	_, err := g.db.Exec(r.Context(), "DELETE FROM sessions WHERE digest=$1", digest(sessionToken(r)))

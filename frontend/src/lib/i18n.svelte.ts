@@ -1,4 +1,10 @@
 const ru = {
+  "Enable two-factor authentication": "Включите двухфакторную аутентификацию",
+  "Administrators sign in with a password and an authenticator code. The panel opens after you enable two-factor authentication.":
+    "Администраторы входят по паролю и коду из приложения-аутентификатора. Панель откроется после включения двухфакторной аутентификации.",
+  "Open the panel": "Открыть панель",
+  "Two-factor authentication required":
+    "Включите двухфакторную аутентификацию, чтобы открыть панель.",
   Version: "Версия",
   "Version available": "Доступна версия",
   Installed: "Установлена",

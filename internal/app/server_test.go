@@ -338,6 +338,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("GET", "/v1/models", k.Key, "", 401)
 	call("PATCH", "/admin/team/1", "admin", `{"daily":100}`, 204)
 	testCodexRoute(t, db, call)
+	testAnthropicRoute(t, db, call)
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db, h) })
 }

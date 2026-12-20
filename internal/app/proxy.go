@@ -19,17 +19,26 @@ var exhausted = errors.New("daily quota reached")
 // Both counters and the audit row commit together. Never hold locks during inference.
 func (g *gateway) reserve(ctx context.Context, id int, model, path string) (int64, error) {
 	var event int64
+	var team int
 	err := g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE api_keys SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
- WHERE id=$1 AND enabled AND (day<>current_date OR used<daily)`, id)
+		err := tx.QueryRow(ctx, `UPDATE api_keys SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
+ WHERE id=$1 AND enabled AND (account IS NULL OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=api_keys.account AND a.enabled)) AND (day<>current_date OR used<daily) RETURNING team_id`, id).Scan(&team)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return exhausted
+		}
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE team SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
+ WHERE id=$1 AND (day<>current_date OR used<daily)`, team)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return exhausted
 		}
-		tag, err = tx.Exec(ctx, `UPDATE team SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
- WHERE day<>current_date OR used<daily`)
+		tag, err = tx.Exec(ctx, `UPDATE models SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
+WHERE team_id=$1 AND name=$2 AND enabled AND (day<>current_date OR used<daily)`, team, model)
 		if err != nil {
 			return err
 		}
@@ -74,11 +83,11 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/messages") {
 		protocol = "anthropic"
 	}
-	var base string
+	var base, upstream string
 	var sealed []byte
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	err = g.db.QueryRow(ctx, `SELECT base,secret FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND p.protocol=$2 AND m.enabled AND p.enabled`, model, protocol).Scan(&base, &sealed)
+	err = g.db.QueryRow(ctx, `SELECT base,secret,coalesce(m.upstream,'') FROM providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND p.protocol=$2 AND m.enabled AND p.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id).Scan(&base, &sealed, &upstream)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
@@ -86,6 +95,10 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		dbError(w, err)
 		return
+	}
+	if upstream != "" {
+		payload["model"], _ = json.Marshal(upstream)
+		body, _ = json.Marshal(payload)
 	}
 	token, err := g.vault.Open(nil, nil, sealed, []byte(protocol+" "+base))
 	if err != nil {

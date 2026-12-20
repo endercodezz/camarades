@@ -451,3 +451,42 @@ td button,
     padding-inline: 7px;
   }
 }
+.detail {
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+.day input {
+  width: 90px;
+}
+.day span {
+  min-width: 0;
+}
+.day b {
+  overflow-wrap: anywhere;
+  max-width: 42%;
+}
+.day {
+  flex-wrap: wrap;
+}
+h2 + .inline,
+.scroll + h2,
+.member h2 {
+  margin-top: 24px;
+}
+.member header {
+  flex-wrap: wrap;
+}
+.member .actions {
+  gap: 4px;
+}
+@media (max-width: 460px) {
+  .member .day progress {
+    flex-basis: 100%;
+    order: 5;
+  }
+  .member .day {
+    justify-content: space-between;
+  }
+}

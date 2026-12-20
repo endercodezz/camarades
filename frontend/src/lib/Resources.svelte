@@ -16,32 +16,38 @@
     protocol = $state("openai"),
     secret = $state(""),
     provider = $state<number>(),
-    daily = $state(100);
+    daily = $state(100),
+    upstream = $state(""),
+    team = $state(1),
+    account = $state<number>();
   async function add(e: SubmitEvent) {
     e.preventDefault();
     const payload =
       kind === "providers"
         ? { name, base, protocol, secret }
         : kind === "models"
-          ? { name, provider }
-          : { name, daily };
+          ? { name, provider, team, upstream, daily }
+          : { name, daily, account };
     if (await save(kind, "POST", payload)) {
       name = "";
       secret = "";
       base = "";
+      upstream = "";
     }
   }
 </script>
 
 {#if kind === "models" && !data.providers.length}
   <p class="empty">{t("Add a provider first to connect a model.")}</p>
+{:else if kind === "keys" && !data.accounts.length}
+  <p>{t("Create accounts in Settings before issuing keys.")}</p>
 {:else}
   <form class="inline" onsubmit={add}>
     <label>
       {kind === "keys"
-        ? t("Team member")
+        ? t("Key name")
         : kind === "models"
-          ? t("Upstream model ID")
+          ? t("Model name")
           : t("Provider name")}<input
         required
         bind:value={name}
@@ -88,7 +94,28 @@
             </option>{/each}
         </select>
       </label>
+      <label>
+        {t("Upstream ID (optional)")}<input bind:value={upstream} />
+      </label>
+      <label>
+        {t("Team")}<select bind:value={team}>
+          {#each data.teams as g}<option value={g.id}>{g.name}</option>{/each}
+        </select>
+      </label>
     {:else}
+      <label>
+        {t("Team member")}<select required bind:value={account}>
+          <option value={undefined} disabled>
+            {t("Select an account")}
+          </option>{#each data.accounts.filter((a) => a.enabled) as a}<option
+              value={a.id}
+            >
+              {a.name} · {data.teams.find((g) => g.id === a.team)?.name}
+            </option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if kind !== "providers"}
       <label>
         {t("Requests per day")}<input
           required
@@ -113,11 +140,7 @@
       <thead>
         <tr>
           <th>{t("Name")}</th><th>
-            {kind === "keys"
-              ? t("Today / limit")
-              : kind === "models"
-                ? t("Provider")
-                : t("Endpoint")}
+            {kind === "providers" ? t("Endpoint") : t("Today / limit")}
           </th><th>{t("Status")}</th><th>{t("Actions")}</th>
         </tr>
       </thead>
@@ -125,7 +148,12 @@
         {#each data[kind] as item (item.id)}
           <tr>
             <td>
-              {item.name}{#if kind === "keys"}
+              {item.name}{#if "team" in item}<br /><small class="detail">
+                  {data.teams.find((g) => g.id === item.team)?.name} · {"account" in
+                  item
+                    ? data.accounts.find((a) => a.id === item.account)?.name
+                    : item.provider}
+                </small>{/if}{#if kind === "keys"}
                 · {item.id}{/if}
             </td>
             <td>
@@ -149,8 +177,7 @@
                     required
                   /><button>{t("Save")}</button>
                 </form>
-              {:else if "base" in item}{item.protocol} · {item.base}
-              {:else}{item.provider}{/if}
+              {:else}{item.protocol} · {item.base}{/if}
             </td>
             <td>
               {!item.enabled

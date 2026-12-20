@@ -107,12 +107,28 @@ func TestGateway(t *testing.T) {
 	create := func(kind, body string) string { return call("POST", "/admin/"+kind, "admin", body, 201) }
 	create("providers", fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret"}`, up.URL))
 	create("models", `{"name":"demo","provider":1}`)
+	create("accounts", `{"name":"dev","password":"test-only-example","role":"user"}`)
+	create("teams", `{"name":"other","daily":99}`)
+	create("models", `{"name":"isolated","team":2,"provider":1}`)
+	call("POST", "/auth/login", "", `{"name":"dev","password":"wrong"}`, 401)
+	var session struct{ Token string }
+	if json.Unmarshal([]byte(call("POST", "/auth/login", "", `{"name":"dev","password":"test-only-example"}`, 200)), &session) != nil || session.Token == "" {
+		t.Fatal("no session")
+	}
+	call("GET", "/admin/state", session.Token, "", 401)
 	var k struct{ Key string }
-	if err = json.Unmarshal([]byte(create("keys", `{"name":"dev","daily":20}`)), &k); err != nil {
+	if err = json.Unmarshal([]byte(create("keys", `{"name":"dev","daily":20,"account":1}`)), &k); err != nil {
 		t.Fatal(err)
 	}
 	call("GET", "/admin/state", k.Key, "", 401)
-	call("GET", "/v1/models", k.Key, "", 200)
+	for _, body := range []string{call("GET", "/v1/models", k.Key, "", 200), call("GET", "/me", session.Token, "", 200)} {
+		if strings.Contains(body, "isolated") || !strings.Contains(body, "demo") || strings.Contains(body, k.Key) {
+			t.Fatal("team data leaked")
+		}
+	}
+	call("POST", "/v1/chat/completions", k.Key, `{"model":"isolated"}`, 404)
+	call("POST", "/auth/logout", session.Token, "", 204)
+	call("GET", "/me", session.Token, "", 401)
 	call("PATCH", "/admin/team/1", "admin", `{"daily":5}`, 204)
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"bad"}`, 404)
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"demo"}`, 200)
@@ -139,6 +155,33 @@ func TestGateway(t *testing.T) {
 	if json.Unmarshal([]byte(state), &usage) != nil || usage.Team.Used != 5 || len(usage.Keys) != 1 || usage.Keys[0].Used != 5 {
 		t.Fatal(state)
 	}
+	call("PATCH", "/admin/team/1", "admin", `{"daily":10}`, 204)
+	call("PATCH", "/admin/models/1", "admin", `{"daily":5}`, 204)
+	call("POST", "/v1/chat/completions", k.Key, `{"model":"demo"}`, 429)
+	for i := 2; i <= 4; i++ {
+		role := "user"
+		if i == 4 {
+			role = "admin"
+		}
+		create("accounts", fmt.Sprintf(`{"name":"dev%d","role":"%s","password":"test-only-example"}`, i, role))
+		var other struct{ Key string }
+		if json.Unmarshal([]byte(create("keys", fmt.Sprintf(`{"name":"dev%d","account":%d,"daily":30}`, i, i))), &other) != nil || other.Key == "" || other.Key == k.Key {
+			t.Fatal("personal API key missing")
+		}
+		call("POST", "/v1/chat/completions", other.Key, `{"model":"demo"}`, 429)
+	}
+	var manager struct{ Token string }
+	if json.Unmarshal([]byte(call("POST", "/auth/login", "", `{"name":"dev4","password":"test-only-example"}`, 200)), &manager) != nil {
+		t.Fatal("login failed")
+	}
+	summary := call("GET", "/admin/state", manager.Token, "", 200)
+	if strings.Contains(summary, "test-only-example") {
+		t.Fatal("password returned")
+	}
+	call("PATCH", "/admin/accounts/4", "admin", `{"password":"replacement-example"}`, 204)
+	call("GET", "/admin/state", manager.Token, "", 401)
+	call("PATCH", "/admin/accounts/1", "admin", `{"enabled":false}`, 204)
+	call("GET", "/v1/models", k.Key, "", 401)
 	call("PATCH", "/admin/keys/1", "admin", `{"enabled":false}`, 204)
 	call("GET", "/v1/models", k.Key, "", 401)
 }

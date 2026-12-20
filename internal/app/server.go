@@ -49,13 +49,16 @@ func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) 
 		}
 		w.WriteHeader(204)
 	})
+	mux.HandleFunc("POST /auth/login", g.login)
+	mux.HandleFunc("POST /auth/logout", g.logout)
+	mux.HandleFunc("GET /me", g.me)
 	api := http.NewServeMux()
 	api.HandleFunc("GET /admin/state", g.state)
 	api.HandleFunc("POST /admin/{kind}", g.create)
 	api.HandleFunc("PATCH /admin/{kind}/{id}", g.update)
 	api.HandleFunc("DELETE /admin/{kind}/{id}", g.remove)
 	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
-		if admin == "" || subtle.ConstantTimeCompare(digest(r.Header.Get("Authorization")), digest("Bearer "+admin)) != 1 {
+		if (admin == "" || subtle.ConstantTimeCompare(digest(r.Header.Get("Authorization")), digest("Bearer "+admin)) != 1) && !g.sessionAdmin(r) {
 			fail(w, 401, "Admin token required")
 			return
 		}
@@ -110,7 +113,7 @@ func (g *gateway) member(w http.ResponseWriter, r *http.Request) int {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	err := g.db.QueryRow(ctx, "SELECT id FROM api_keys WHERE digest=$1 AND enabled", digest(token)).Scan(&id)
+	err := g.db.QueryRow(ctx, "SELECT k.id FROM api_keys k LEFT JOIN accounts a ON a.id=k.account WHERE k.digest=$1 AND k.enabled AND (k.account IS NULL OR a.enabled)", digest(token)).Scan(&id)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 503, "Database unavailable")
 		return 0

@@ -3,7 +3,9 @@
   import Icon from "./lib/Icon.svelte";
   import Logs from "./lib/Logs.svelte";
   import Resources from "./lib/Resources.svelte";
-  import { request, type Snapshot } from "./lib/api";
+  import Teams from "./lib/Teams.svelte";
+  import MemberPage from "./lib/Member.svelte";
+  import { request, type Snapshot, type Member } from "./lib/api";
   import { createThemeStore } from "./lib/theme.svelte";
   const theme = createThemeStore();
   theme.apply(theme.resolved);
@@ -31,7 +33,45 @@
     issued = $state(""),
     busy = $state(false);
   let data = $state<Snapshot>();
-  let daily = $state(1000);
+  let username = $state(""),
+    password = $state(""),
+    adminMode = $state(false),
+    member = $state<Member>();
+  async function login() {
+    busy = true;
+    error = "";
+    try {
+      if (!adminMode) {
+        const login = await request<{ token: string; role: string }>(
+          "",
+          "/auth/login",
+          "POST",
+          { name: username, password },
+        );
+        token = login.token;
+        password = "";
+        if (login.role === "user") {
+          member = await request<Member>(token, "/me");
+          return;
+        }
+      }
+      await refresh();
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Network";
+    } finally {
+      busy = false;
+    }
+  }
+  async function refreshMember() {
+    error = "";
+    const session = token;
+    try {
+      const result = await request<Member>(session, "/me");
+      if (token === session) member = result;
+    } catch {
+      if (token === session) logout();
+    }
+  }
   let updated = $state(0);
   const next = $derived(
     !data?.providers.length ? 1 : !data.models.length ? 2 : 3,
@@ -44,7 +84,7 @@
   }
   async function refresh() {
     data = await request<Snapshot>(token);
-    daily = data.team.daily;
+
     updated = Date.now();
   }
   async function save(path = "", method = "GET", payload?: object) {
@@ -71,6 +111,12 @@
     }
   }
   function logout() {
+    if (token.startsWith("cm-session-"))
+      void request(token, "/auth/logout", "POST").catch(() => {});
+    password = "";
+    username = "";
+    member = undefined;
+    adminMode = false;
     token = "";
     data = undefined;
     navigate(0);
@@ -113,36 +159,83 @@
     <Icon name={theme.resolved === "dark" ? "sun" : "moon"} size={18} />
   </button>
 {/snippet}
-{#if !data}
+{#if member}
+  <main class="member">
+    <header>
+      {@render brand()}
+      <div class="actions">
+        {@render themeButton()}<button
+          aria-label={t("Refresh")}
+          onclick={refreshMember}
+        >
+          <Icon name="refresh" size={16} />
+        </button><button onclick={logout}>{t("Sign out")}</button>
+      </div>
+    </header>
+    <MemberPage info={member} />
+  </main>
+{:else if !data}
   <div class="login">
     <form
       onsubmit={(e) => {
         e.preventDefault();
-        save();
+        login();
       }}
     >
       <div class="row">
         {@render brand()}
         <div class="actions">{@render themeButton()}</div>
       </div>
-      <h1>{t("Gateway administration")}</h1>
-      <label>
-        {t("Admin token")}<input
-          required
-          type="password"
-          autocomplete="off"
-          bind:value={token}
-        />
-      </label>
+      <h1>{t("Gateway sign-in")}</h1>
+      {#if adminMode}
+        <label>
+          {t("Admin token")}<input
+            required
+            type="password"
+            autocomplete="off"
+            bind:value={token}
+          />
+        </label>
+      {:else}
+        <label>
+          {t("Username")}<input
+            required
+            autocomplete="username"
+            bind:value={username}
+          />
+        </label>
+        <label>
+          {t("Password")}<input
+            type="password"
+            required
+            autocomplete="current-password"
+            bind:value={password}
+          />
+        </label>
+      {/if}
       {#if error}<p role="alert">{message(error)}</p>{/if}
       <button class="primary" disabled={busy}>
         {busy ? t("Connecting…") : t("Sign in")}
       </button>
-      <details>
-        <summary>{t("Find your token")}</summary>
-        <p>{t("Run this command on the Docker host.")}</p>
-        <code>docker compose exec gateway cat /run/camarades/ADMIN_TOKEN</code>
-      </details>
+      <button
+        type="button"
+        disabled={busy}
+        onclick={() => {
+          adminMode = !adminMode;
+          token = "";
+          password = "";
+          error = "";
+        }}
+      >
+        {adminMode ? t("Use password") : t("Use admin token")}
+      </button>
+      {#if adminMode}<details>
+          <summary>{t("Find your token")}</summary>
+          <p>{t("Run this command on the Docker host.")}</p>
+          <code>
+            docker compose exec gateway cat /run/camarades/ADMIN_TOKEN
+          </code>
+        </details>{/if}
     </form>
   </div>
 {:else}
@@ -190,7 +283,7 @@
         {#if page === 0}
           <section class="summary">
             <div class="row">
-              <h2>{t("Team requests today")}</h2>
+              <h2>{data.team.name} · {t("Team requests today")}</h2>
               <span>{t("Resets at 00:00 UTC")}</span>
             </div>
             <div class="count">
@@ -262,6 +355,11 @@
               </span>
             </div>
           {/each}
+          <h2>{t("Team limits")}</h2>
+          {#each data.teams as g}<div class="day">
+              <b>{g.name}</b><progress max={g.daily} value={g.used}
+              ></progress><span>{g.used} / {g.daily}</span>
+            </div>{/each}
           <h2>{t("Personal limits today")}</h2>
           {#each data.keys as k}<div class="day">
               <span>{k.name} · {k.id}</span><progress
@@ -273,22 +371,7 @@
           <h2>{t("Last 100 requests")}</h2>
           <Logs entries={data.logs} />
         {:else}
-          <form
-            class="inline"
-            onsubmit={(e) => {
-              e.preventDefault();
-              save("team/1", "PATCH", { daily });
-            }}
-          >
-            <label>
-              {t("Team requests per UTC day")}<input
-                type="number"
-                min="1"
-                required
-                bind:value={daily}
-              />
-            </label><button class="primary">{t("Save limit")}</button>
-          </form>
+          <Teams {save} {data} />
           <h2>{t("Client base URL")}</h2>
           <code>{endpoint}</code>
           <p>

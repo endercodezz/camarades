@@ -1,0 +1,316 @@
+<script lang="ts">
+  import { t, locale, switchLanguage, message } from "./lib/i18n.svelte";
+  import Icon from "./lib/Icon.svelte";
+  import Logs from "./lib/Logs.svelte";
+  import Resources from "./lib/Resources.svelte";
+  import { request, type Snapshot } from "./lib/api";
+  import { createThemeStore } from "./lib/theme.svelte";
+  const theme = createThemeStore();
+  theme.apply(theme.resolved);
+  const pages = $derived([
+    t("Overview"),
+    t("Providers"),
+    t("Models"),
+    t("API Keys"),
+    t("Usage"),
+    t("Logs"),
+    t("Settings"),
+  ]);
+  const icons = [
+    "overview",
+    "provider",
+    "proxy",
+    "key",
+    "usage",
+    "logs",
+    "settings",
+  ];
+  let page = $state<number>(0);
+  let token = $state(""),
+    error = $state(""),
+    issued = $state(""),
+    busy = $state(false);
+  let data = $state<Snapshot>();
+  let daily = $state(1000);
+  let updated = $state(0);
+  const next = $derived(
+    !data?.providers.length ? 1 : !data.models.length ? 2 : 3,
+  );
+  const endpoint = location.origin + "/v1";
+  function navigate(n: number) {
+    page = n;
+    error = "";
+    issued = "";
+  }
+  async function refresh() {
+    data = await request<Snapshot>(token);
+    daily = data.team.daily;
+    updated = Date.now();
+  }
+  async function save(path = "", method = "GET", payload?: object) {
+    if (busy) return false;
+    busy = true;
+    error = "";
+    try {
+      if (path) {
+        const result = await request<{ key?: string } | undefined>(
+          token,
+          path,
+          method,
+          payload,
+        );
+        if (result?.key) issued = result.key;
+      }
+      await refresh();
+      return true;
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Network";
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+  function logout() {
+    token = "";
+    data = undefined;
+    navigate(0);
+  }
+</script>
+
+{#snippet brand()}
+  <div class="brand">
+    <svg
+      width="32"
+      height="32"
+      viewBox="0 0 32 32"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        stroke="currentColor"
+        stroke-width="4"
+        d="M27 9 16 3 5 9v14l11 6 11-6M22 12l-6-3-6 3v8l6 3 6-3"
+      />
+    </svg>Camarades
+  </div>
+{/snippet}
+{#snippet themeButton()}
+  <button
+    type="button"
+    class="language"
+    aria-label={locale.code === "ru" ? "English" : "Русский"}
+    title={locale.code === "ru" ? "English" : "Русский"}
+    onclick={switchLanguage}
+  >
+    {locale.code === "ru" ? "EN" : "RU"}
+  </button>
+  <button
+    type="button"
+    aria-label={t("Switch theme")}
+    title={t("Switch theme")}
+    onclick={() => theme.set(theme.resolved === "dark" ? "light" : "dark")}
+  >
+    <Icon name={theme.resolved === "dark" ? "sun" : "moon"} size={18} />
+  </button>
+{/snippet}
+{#if !data}
+  <div class="login">
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <div class="row">
+        {@render brand()}
+        <div class="actions">{@render themeButton()}</div>
+      </div>
+      <h1>{t("Gateway administration")}</h1>
+      <label>
+        {t("Admin token")}<input
+          required
+          type="password"
+          autocomplete="off"
+          bind:value={token}
+        />
+      </label>
+      {#if error}<p role="alert">{message(error)}</p>{/if}
+      <button class="primary" disabled={busy}>
+        {busy ? t("Connecting…") : t("Sign in")}
+      </button>
+      <details>
+        <summary>{t("Find your token")}</summary>
+        <p>{t("Run this command on the Docker host.")}</p>
+        <code>docker compose exec gateway cat /run/camarades/ADMIN_TOKEN</code>
+      </details>
+    </form>
+  </div>
+{:else}
+  <div class="shell">
+    <aside>
+      {@render brand()}
+      <nav>
+        {#each pages as title, i}
+          <button
+            class={{ active: page === i }}
+            aria-current={page === i ? "page" : undefined}
+            onclick={() => navigate(i)}
+          >
+            <Icon name={icons[i]} size={18} />{title}
+          </button>
+        {/each}
+      </nav>
+      <div class="bottom">
+        {@render themeButton()}<button disabled={busy} onclick={logout}>
+          <Icon name="logout" size={17} />{t("Sign out")}
+        </button>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <h1>{pages[page]}</h1>
+        <button disabled={busy} onclick={() => save()}>
+          <Icon name="refresh" size={16} />{busy
+            ? t("Updating…")
+            : new Date(updated).toLocaleTimeString(locale.code)}
+        </button>
+      </header>
+      {#if error}<p role="alert">{message(error)}</p>{/if}
+      {#if issued}<section class="secret">
+          <div class="row">
+            <strong>{t("Save this key now. It appears once.")}</strong><button
+              onclick={() => (issued = "")}
+            >
+              {t("Dismiss")}
+            </button>
+          </div>
+          <code>{issued}</code>
+        </section>{/if}
+      <fieldset disabled={busy}>
+        {#if page === 0}
+          <section class="summary">
+            <div class="row">
+              <h2>{t("Team requests today")}</h2>
+              <span>{t("Resets at 00:00 UTC")}</span>
+            </div>
+            <div class="count">
+              {data.team.used.toLocaleString(locale.code)}
+              <small>/ {data.team.daily.toLocaleString(locale.code)}</small>
+            </div>
+            <progress max={data.team.daily} value={data.team.used}></progress>
+            <div class="links">
+              <button onclick={() => navigate(1)}>
+                {t("Enabled providers")} · {data.providers.filter(
+                  (x) => x.enabled,
+                ).length}
+              </button>
+              <button onclick={() => navigate(2)}>
+                {t("Available models")} · {data.models.filter(
+                  (x) => x.available,
+                ).length}
+              </button>
+              <button onclick={() => navigate(3)}>
+                {t("Active keys")} · {data.keys.filter((x) => x.enabled).length}
+              </button>
+            </div>
+          </section>
+          {#if !data.providers.length || !data.models.length || !data.keys.length}
+            <div class="setup row">
+              <div>
+                <h2>
+                  {[
+                    "",
+                    t("Connect a provider"),
+                    t("Publish a model"),
+                    t("Issue a personal key"),
+                  ][next]}
+                </h2>
+                <p>
+                  {[
+                    "",
+                    t("Use an authorized API key and its HTTPS endpoint."),
+                    t("Use the exact model ID from your provider."),
+                    t("Create a key for each team member."),
+                  ][next]}
+                </p>
+              </div>
+              <button class="primary" onclick={() => navigate(next)}>
+                {pages[next]}<Icon name="chevron" size={16} />
+              </button>
+            </div>
+          {/if}
+          <div class="row">
+            <h2>{t("Recent requests")}</h2>
+            <button onclick={() => navigate(5)}>{t("View logs")}</button>
+          </div>
+          <Logs entries={data.logs.slice(0, 6)} />
+        {:else if page >= 1 && page <= 3}
+          {#key page}<Resources
+              {data}
+              {save}
+              kind={page === 1 ? "providers" : page === 2 ? "models" : "keys"}
+            />{/key}
+        {:else if page === 4}
+          <h2>{t("Requests over seven days · UTC")}</h2>
+          {#each data.usage as day}
+            <div class="day">
+              <span>{day.date}</span><progress
+                max={Math.max(1, ...data.usage.map((d) => d.count))}
+                value={day.count}
+              ></progress><b>{day.count}</b><span>
+                {t("Failed")} · {day.errors}
+              </span>
+            </div>
+          {/each}
+          <h2>{t("Personal limits today")}</h2>
+          {#each data.keys as k}<div class="day">
+              <span>{k.name} · {k.id}</span><progress
+                max={k.daily}
+                value={k.used}
+              ></progress><b>{k.used} / {k.daily}</b>
+            </div>{:else}<p>{t("No keys issued.")}</p>{/each}
+        {:else if page === 5}
+          <h2>{t("Last 100 requests")}</h2>
+          <Logs entries={data.logs} />
+        {:else}
+          <form
+            class="inline"
+            onsubmit={(e) => {
+              e.preventDefault();
+              save("team/1", "PATCH", { daily });
+            }}
+          >
+            <label>
+              {t("Team requests per UTC day")}<input
+                type="number"
+                min="1"
+                required
+                bind:value={daily}
+              />
+            </label><button class="primary">{t("Save limit")}</button>
+          </form>
+          <h2>{t("Client base URL")}</h2>
+          <code>{endpoint}</code>
+          <p>
+            {t(
+              "Use a personal key with this endpoint. Remote clients need the team’s HTTPS address.",
+            )}
+          </p>
+          <label>
+            {t("Color scheme")}<select
+              value={theme.theme}
+              onchange={(e) =>
+                theme.set(e.currentTarget.value as "system" | "light" | "dark")}
+            >
+              <option value="system">{t("System")}</option><option
+                value="light"
+              >
+                {t("Light")}
+              </option><option value="dark">{t("Dark")}</option>
+            </select>
+          </label>
+        {/if}
+      </fieldset>
+    </main>
+  </div>
+{/if}

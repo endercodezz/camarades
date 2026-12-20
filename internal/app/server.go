@@ -1,0 +1,123 @@
+package app
+
+import (
+	"camarades/internal/adapter/postgres"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+type gateway struct {
+	db     *postgres.DB
+	vault  cipher.AEAD
+	client *http.Client
+	slots  chan struct{}
+}
+
+func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
+
+func New(db *postgres.DB, admin, master, ui string) http.Handler {
+	return newHandler(db, admin, master, ui, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second}})
+}
+func newHandler(db *postgres.DB, admin, master, ui string, client *http.Client) http.Handler {
+	block, err := aes.NewCipher(digest(master))
+	if err != nil {
+		panic(err)
+	}
+	vault, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		panic(err)
+	}
+	g := &gateway{db, vault, client, make(chan struct{}, 64)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if db.Ping(ctx) != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(204)
+	})
+	api := http.NewServeMux()
+	api.HandleFunc("GET /admin/state", g.state)
+	api.HandleFunc("POST /admin/{kind}", g.create)
+	api.HandleFunc("PATCH /admin/{kind}/{id}", g.update)
+	api.HandleFunc("DELETE /admin/{kind}/{id}", g.remove)
+	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
+		if admin == "" || subtle.ConstantTimeCompare(digest(r.Header.Get("Authorization")), digest("Bearer "+admin)) != 1 {
+			fail(w, 401, "Admin token required")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		r.Body = http.MaxBytesReader(w, r.Body, 16384)
+		api.ServeHTTP(w, r.WithContext(ctx))
+	})
+	mux.HandleFunc("GET /v1/models", g.models)
+	for _, path := range []string{"chat/completions", "responses", "messages", "embeddings", "messages/count_tokens"} {
+		mux.HandleFunc("POST /v1/"+path, g.forward)
+	}
+	if ui != "" {
+		fs := http.FileServerFS(os.DirFS(ui))
+		mux.Handle("GET /assets/", fs)
+		mux.Handle("GET /{$}", fs)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		select {
+		case g.slots <- struct{}{}:
+			defer func() { <-g.slots }()
+		default:
+			fail(w, 503, "Server busy")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+func send(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+func fail(w http.ResponseWriter, status int, msg string) {
+	send(w, status, map[string]any{"error": map[string]string{"message": msg, "type": http.StatusText(status)}})
+}
+
+func (g *gateway) member(w http.ResponseWriter, r *http.Request) int {
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if r.Header.Get("Authorization") == "" {
+		token = r.Header.Get("X-Api-Key")
+	} else if token == r.Header.Get("Authorization") || r.Header.Get("X-Api-Key") != "" {
+		token = ""
+	}
+	var id int
+	if !strings.HasPrefix(token, "sk-cm-") || len(token) != 70 {
+		fail(w, 401, "Invalid API key")
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	err := g.db.QueryRow(ctx, "SELECT id FROM api_keys WHERE digest=$1 AND enabled", digest(token)).Scan(&id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		fail(w, 503, "Database unavailable")
+		return 0
+	}
+	if err != nil {
+		fail(w, 401, "Invalid API key")
+		return 0
+	}
+	return id
+}

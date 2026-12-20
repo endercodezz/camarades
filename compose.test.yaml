@@ -1,0 +1,35 @@
+name: camarades-tests
+services:
+  fixture:
+    image: postgres:17-alpine
+    tmpfs: [/var/lib/postgresql/data]
+    environment:
+      POSTGRES_USER: camarades
+      POSTGRES_DB: camarades
+      POSTGRES_PASSWORD: disposable-test-only
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "camarades"]
+      interval: 2s
+      retries: 20
+  tests:
+    image: golang:1.26
+    working_dir: /src
+    volumes:
+      - ./go.mod:/src/go.mod:ro
+      - ./go.sum:/src/go.sum:ro
+      - ./internal:/src/internal:ro
+      - ./cmd:/src/cmd:ro
+      - ./build-cache:/cache:ro
+      - modules:/go/pkg/mod
+      - build:/root/.cache/go-build
+    environment:
+      GOPROXY: file:///cache,https://proxy.golang.org,direct
+      POSTGRES_HOST: fixture
+      CAMARADES_TEST_PASSWORD: disposable-test-only
+    depends_on:
+      fixture:
+        condition: service_healthy
+    command: ["go", "test", "-race", "-count=1", "-v", "./..."]
+volumes:
+  modules:
+  build:

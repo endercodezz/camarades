@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -19,12 +18,17 @@ import (
 )
 
 func TestAdminBoundary(t *testing.T) {
-	h := New(nil, "admin", "master", "", netip.Prefix{}, nil)
+	h := New(nil, Options{Admin: "admin", Master: "master"})
 	for _, path := range []string{"/admin/state", "/admin/keys", "/", "/v1/models"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 401 && !(path == "/" && w.Code == 404) {
 			t.Errorf("%s: %d", path, w.Code)
+		}
+		for _, header := range []string{"Content-Security-Policy", "Referrer-Policy", "Permissions-Policy", "X-Content-Type-Options"} {
+			if w.Header().Get(header) == "" {
+				t.Errorf("%s: missing %s", path, header)
+			}
 		}
 	}
 }
@@ -100,7 +104,7 @@ func TestGateway(t *testing.T) {
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
 	// Legacy flows below sign in administrators without a second factor.
-	h := newHandler(nil, false, db, "admin", "master", "", netip.Prefix{}, up.Client())
+	h := newHandler(db, Options{Admin: "admin", Master: "master"}, false, up.Client())
 	handler := h
 	call := func(method, path, token, body string, status int) string {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -380,7 +384,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 
 	// The production handler opens the panel to an administrator session only after 2FA.
 	addAccount("guarded", "admin")
-	handler = newHandler(nil, true, db, "admin", "master", "", netip.Prefix{}, up.Client())
+	handler = newHandler(db, Options{Admin: "admin", Master: "master"}, true, up.Client())
 	guarded := login("guarded", passwords["guarded"])
 	if !strings.Contains(call("GET", "/admin/state", guarded, "", 403), "Two-factor authentication required") {
 		t.Error("missing 2FA requirement message")

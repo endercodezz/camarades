@@ -113,7 +113,15 @@ func main() {
 	}
 	updates := release.NewChecker(repo)
 	go updates.Run(ctx)
-	handler := app.New(db, admin, secret("MASTER_KEY"), os.Getenv("UI_DIR"), proxy, updates)
+	var private []netip.Prefix
+	for _, raw := range strings.FieldsFunc(os.Getenv("PROVIDER_ALLOWED_NETWORKS"), func(r rune) bool { return r == ',' || r == ' ' }) {
+		network, err := netip.ParsePrefix(raw)
+		if err != nil {
+			log.Fatal("invalid PROVIDER_ALLOWED_NETWORKS, expected comma-separated CIDRs")
+		}
+		private = append(private, network.Masked())
+	}
+	handler := app.New(db, app.Options{Admin: admin, Master: secret("MASTER_KEY"), UI: os.Getenv("UI_DIR"), Proxy: proxy, Updates: updates, PrivateProviders: private})
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, WriteTimeout: 11 * time.Minute, MaxHeaderBytes: 32768}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()

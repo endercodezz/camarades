@@ -86,7 +86,7 @@ func (g *gateway) factor(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &v) {
 		return
 	}
-	hash := passwordHash(w, v.Password, salt)
+	hash := passwordHash(ctx, w, v.Password, salt)
 	if hash == nil {
 		return
 	}

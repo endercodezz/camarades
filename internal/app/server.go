@@ -38,16 +38,35 @@ type gateway struct {
 	release     *release.Checker
 	// Panel sessions of administrators need a second factor.
 	requireFactor bool
+	// Login attempts per client address and minute; zero means loginsPerMinute.
+	loginLimit int
 }
 
 func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 
-func New(db *postgres.DB, admin, master, ui string, proxy netip.Prefix, updates *release.Checker) http.Handler {
-	return newHandler(updates, true, db, admin, master, ui, proxy, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second}})
+// Options configure the gateway handler.
+type Options struct {
+	// Admin is the static bearer token; empty disables it.
+	Admin, Master string
+	// UI is the panel directory; empty disables the panel.
+	UI      string
+	Proxy   netip.Prefix
+	Updates *release.Checker
+	// PrivateProviders lists internal networks providers may use.
+	PrivateProviders []netip.Prefix
 }
-func newHandler(updates *release.Checker, requireFactor bool, db *postgres.DB, admin, master, ui string, proxy netip.Prefix, client *http.Client) http.Handler {
-	block, err := aes.NewCipher(digest(master))
+
+func New(db *postgres.DB, o Options) http.Handler {
+	dialer := providerDialer(o.PrivateProviders)
+	return newHandler(db, o, true, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{DialContext: dialer.DialContext, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second}})
+}
+
+// newHandler builds the gateway. Production handlers require 2FA for
+// administrator sessions and the strict login rate; tests may relax both.
+func newHandler(db *postgres.DB, o Options, production bool, client *http.Client) http.Handler {
+	admin, ui := o.Admin, o.UI
+	block, err := aes.NewCipher(digest(o.Master))
 	if err != nil {
 		panic(err)
 	}
@@ -55,7 +74,10 @@ func newHandler(updates *release.Checker, requireFactor bool, db *postgres.DB, a
 	if err != nil {
 		panic(err)
 	}
-	g := &gateway{proxy: proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew, release: updates, requireFactor: requireFactor}
+	g := &gateway{proxy: o.Proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew, release: o.Updates, requireFactor: production}
+	if !production {
+		g.loginLimit = 1000
+	}
 	mux := http.NewServeMux()
 	control := make(chan struct{}, 32)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +142,8 @@ func newHandler(updates *release.Checker, requireFactor bool, db *postgres.DB, a
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()")
 		slots := control
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
 			slots = g.slots

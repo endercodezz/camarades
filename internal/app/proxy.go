@@ -249,7 +249,10 @@ func failExchange(w http.ResponseWriter, ctx context.Context, err error) int {
 	case http.StatusGatewayTimeout:
 		fail(w, status, "Provider timed out")
 	case http.StatusBadGateway:
-		if errors.Is(err, bufio.ErrTooLong) {
+		if errors.Is(err, errPrivateProvider) {
+			note(w, "Provider address in an internal network")
+			fail(w, status, "Provider unavailable")
+		} else if errors.Is(err, bufio.ErrTooLong) {
 			fail(w, status, "Provider response or event too large")
 		} else {
 			fail(w, status, "Provider unavailable")

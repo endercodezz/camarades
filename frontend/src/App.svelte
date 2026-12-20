@@ -7,7 +7,7 @@
   import IssuedKey from "./lib/IssuedKey.svelte";
   import Topbar from "./lib/Topbar.svelte";
   import Overview from "./lib/Overview.svelte";
-  import Confirmation from "./lib/Confirmation.svelte";
+  import Confirmation, { confirmAction } from "./lib/Confirmation.svelte";
   import Icon from "./lib/Icon.svelte";
   import Home from "./lib/Home.svelte";
   import Login from "./lib/Login.svelte";
@@ -205,6 +205,15 @@
 <svelte:window onhashchange={publicRoute} />
 
 {#snippet passwordForm()}
+  <button
+    disabled={saving}
+    onclick={async () => {
+      if (await confirmAction(t("Keep only this session?")))
+        await save("/auth/logout-others", "POST");
+    }}
+  >
+    {t("Sign out on other devices")}
+  </button>
   <Factor
     {token}
     bind:enabled={twoFactor}
@@ -287,6 +296,7 @@
   login={showLogin}
 />
 {#if member || data}
+  <Confirmation />
   {@render feedback()}
 {/if}
 {#if member}
@@ -298,7 +308,6 @@
     <Home />
   {/if}
 {:else}
-  <Confirmation />
   <main class={["wrap", "shell", { backwards }]}>
     {#if page !== 0}
       <div class="row heading">

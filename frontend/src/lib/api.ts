@@ -43,7 +43,13 @@ export type Snapshot = {
     } | null;
   }[];
   teams: (Group & { id: number })[];
-  accounts: (Item & { team: number; role: string })[];
+  accounts: (Item & {
+    team: number;
+    role: string;
+    twoFactor: boolean;
+    blockedUntil: string | null;
+    sessions: number;
+  })[];
   team: Group;
   providers: Provider[];
   models: Model[];

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -214,6 +215,51 @@ func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+func (g *gateway) logoutOthers(w http.ResponseWriter, r *http.Request) {
+	token := sessionToken(r)
+	if token == "" {
+		fail(w, 401, "Sign in again")
+		return
+	}
+	var valid bool
+	err := g.db.QueryRow(r.Context(), `WITH current_session AS (
+ SELECT s.account FROM sessions s JOIN accounts a ON a.id=s.account
+ WHERE s.digest=$1 AND s.expires>now() AND a.enabled
+), revoked AS (
+ DELETE FROM sessions WHERE account=(SELECT account FROM current_session) AND digest<>$1
+) SELECT EXISTS(SELECT FROM current_session)`, digest(token)).Scan(&valid)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	if !valid {
+		fail(w, 401, "Sign in again")
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func accountID(w http.ResponseWriter, r *http.Request) int {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+	if err != nil || id < 1 {
+		fail(w, 400, "Invalid ID")
+		return 0
+	}
+	return int(id)
+}
+
+func (g *gateway) unlockAccount(w http.ResponseWriter, r *http.Request) {
+	if id := accountID(w, r); id != 0 {
+		g.change(w, r, "UPDATE accounts SET failures=0,blocked_until=NULL WHERE id=$1", id)
+	}
+}
+
+func (g *gateway) revokeSessions(w http.ResponseWriter, r *http.Request) {
+	if id := accountID(w, r); id != 0 {
+		g.updateAndRevoke(w, r, id, nil, nil, nil)
+	}
+}
+
 func (g *gateway) editAccount(w http.ResponseWriter, r *http.Request, id int, v input) {
 	if v.Password != "" {
 		if !validPassword(v.Password) {
@@ -226,14 +272,58 @@ func (g *gateway) editAccount(w http.ResponseWriter, r *http.Request, id int, v 
 		if hash == nil {
 			return
 		}
-		g.change(w, r, `WITH revoked AS (DELETE FROM sessions WHERE account=$1)
- UPDATE accounts SET password_hash=$2,salt=$3,failures=0,blocked_until=NULL WHERE id=$1`, id, hash, salt[:])
+		g.updateAndRevoke(w, r, id, nil, hash, salt[:])
 		return
 	}
 	if v.Enabled == nil {
 		fail(w, 400, "Missing or unsupported setting")
 		return
 	}
-	g.change(w, r, `WITH revoked AS (DELETE FROM sessions WHERE account=$1)
- UPDATE accounts SET enabled=$2 WHERE id=$1`, id, *v.Enabled)
+	g.updateAndRevoke(w, r, id, v.Enabled, nil, nil)
+}
+
+var lastAdmin = errors.New("Cannot disable the last active administrator")
+
+func (g *gateway) updateAndRevoke(w http.ResponseWriter, r *http.Request, id int, enabled *bool, hash, salt []byte) {
+	ctx := r.Context()
+	err := g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
+		if enabled != nil && !*enabled {
+			// Lock administrators in a stable order before counting them in a fresh snapshot.
+			if _, err := tx.Exec(ctx, "SELECT id FROM accounts WHERE role='admin' AND enabled ORDER BY id FOR UPDATE"); err != nil {
+				return err
+			}
+		}
+		var onlyAdmin bool
+		err := tx.QueryRow(ctx, `SELECT role='admin' AND enabled AND NOT EXISTS
+ (SELECT FROM accounts WHERE role='admin' AND enabled AND id<>$1)
+ FROM accounts WHERE id=$1 FOR UPDATE`, id).Scan(&onlyAdmin)
+		if err != nil {
+			return err
+		}
+		switch {
+		case enabled != nil:
+			if onlyAdmin && !*enabled {
+				return lastAdmin
+			}
+			_, err = tx.Exec(ctx, "UPDATE accounts SET enabled=$2 WHERE id=$1", id, *enabled)
+		case hash != nil:
+			_, err = tx.Exec(ctx, "UPDATE accounts SET password_hash=$2,salt=$3,failures=0,blocked_until=NULL WHERE id=$1", id, hash, salt)
+		}
+		if err != nil {
+			return err
+		}
+		// A separate statement sees sessions committed by a login we waited for.
+		_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE account=$1", id)
+		return err
+	})
+	switch {
+	case errors.Is(err, lastAdmin):
+		fail(w, 409, lastAdmin.Error())
+	case errors.Is(err, pgx.ErrNoRows):
+		fail(w, 404, "Resource not found")
+	case err != nil:
+		dbError(w, err)
+	default:
+		w.WriteHeader(204)
+	}
 }

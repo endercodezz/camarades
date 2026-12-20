@@ -1,4 +1,12 @@
 const ru = {
+  "Cannot disable the last active administrator":
+    "Сначала добавьте или включите другого администратора.",
+  "Sign out on other devices": "Выйти на других устройствах",
+  "Keep only this session?": "Оставить только текущий сеанс?",
+  "Sign out everywhere": "Завершить все сеансы",
+  "Unlock sign-in": "Разблокировать вход",
+  "Sign-in blocked until": "Вход заблокирован до",
+  "Active sessions": "Активные сеансы",
   "Test chat": "Тестовый чат",
   "Requests use your Camarades key and count toward its limits. The key and messages stay on this page only.":
     "Запросы идут с вашим ключом Camarades и расходуют его лимиты. Ключ и переписка хранятся только на этой странице.",

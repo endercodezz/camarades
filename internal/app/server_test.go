@@ -288,6 +288,9 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		t.Fatal("missing backup codes")
 	}
 	call("GET", "/me", second, "", 401)
+	if !accountAccess(t, call("GET", "/admin/state", "admin", "", 200), 3).TwoFactor {
+		t.Fatal("enabled second factor missing from account status")
+	}
 	sign := func(c string, status int) { call("POST", "/auth/login", "", `{"name":"dev3",`+body(c)[1:], status) }
 	for _, secret := range []string{setup.Secret, recovery.Codes[0], passwords["dev3"], "password_hash", "totp_secret", "salt"} {
 		if strings.Contains(call("GET", "/admin/state", "admin", "", 200), secret) {
@@ -324,11 +327,17 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
 	call("GET", "/admin/state", old, "", 401)
-	call("GET", "/admin/state", login("dev4", restored), "", 200)
+	manager = login("dev4", restored)
+	call("PATCH", "/admin/accounts/4", manager, `{"enabled":false}`, 409)
+	call("GET", "/admin/state", manager, "", 200)
+	testAccountAccess(t, db, call, func() string { return login("dev", passwords["dev"]) }, manager, k.Key)
 	call("PATCH", "/admin/accounts/1", "admin", `{"enabled":false}`, 204)
+	call("POST", "/admin/accounts/1/unlock", manager, "", 204)
 	call("GET", "/v1/models", k.Key, "", 401)
 	call("PATCH", "/admin/keys/1", "admin", `{"enabled":false}`, 204)
 	call("GET", "/v1/models", k.Key, "", 401)
 	call("PATCH", "/admin/team/1", "admin", `{"daily":100}`, 204)
 	testCodexRoute(t, db, call)
+	addAccount("other-admin", "admin")
+	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db, h) })
 }

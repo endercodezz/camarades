@@ -39,9 +39,25 @@ func main() {
 		log.Fatal("database connection or migration failed: ", err)
 	}
 	defer db.Close()
+	if len(os.Args) == 2 && os.Args[1] == "doctor" {
+		check, cancel := context.WithTimeout(ctx, 10*time.Second)
+		steps, err := app.Doctor(check, db)
+		cancel()
+		if err != nil {
+			log.Fatal("configuration check failed")
+		}
+		if len(steps) > 0 {
+			for _, step := range steps {
+				fmt.Fprintln(os.Stderr, step)
+			}
+			os.Exit(1)
+		}
+		fmt.Println("Local configuration ready. Upstream access was not tested.")
+		return
+	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 3 || (os.Args[1] != "init-admin" && os.Args[1] != "recover-admin") {
-			log.Fatal("usage: camarades [init-admin|recover-admin LOGIN]")
+			log.Fatal("usage: camarades [doctor | init-admin LOGIN | recover-admin LOGIN]")
 		}
 		password, err := app.LocalAdmin(ctx, db, os.Args[2], os.Args[1] == "recover-admin")
 		if err != nil {

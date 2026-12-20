@@ -44,10 +44,13 @@ func (g *gateway) models(w http.ResponseWriter, r *http.Request) {
 func (g *gateway) me(w http.ResponseWriter, r *http.Request) {
 	var data json.RawMessage
 	err := g.db.QueryRow(r.Context(), `SELECT json_build_object(
- 'name',a.name,'team',json_build_object('name',t.name,'daily',t.daily,'used',CASE WHEN t.day=current_date THEN t.used ELSE 0 END),
- 'keys',ARRAY(SELECT json_build_object('name',k.name,'id',k.id,'daily',k.daily,'used',CASE WHEN k.day=current_date THEN k.used ELSE 0 END)
+ 'name',a.name,'team',json_build_object('name',t.name,'daily',t.daily,'used',CASE WHEN t.day=current_date THEN t.used ELSE 0 END,
+ 'remaining',greatest(0,t.daily-CASE WHEN t.day=current_date THEN t.used ELSE 0 END)),
+ 'keys',ARRAY(SELECT json_build_object('name',k.name,'id',k.id,'daily',k.daily,'used',CASE WHEN k.day=current_date THEN k.used ELSE 0 END,
+ 'remaining',greatest(0,k.daily-CASE WHEN k.day=current_date THEN k.used ELSE 0 END))
  FROM api_keys k WHERE k.account=a.id AND k.enabled ORDER BY k.id),
- 'models',ARRAY(SELECT json_build_object('name',m.name,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END)
+ 'models',ARRAY(SELECT json_build_object('name',m.name,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,
+ 'remaining',greatest(0,m.daily-CASE WHEN m.day=current_date THEN m.used ELSE 0 END))
  FROM models m JOIN providers p ON p.id=m.provider WHERE m.team_id=t.id AND m.enabled AND p.enabled ORDER BY m.name))
  FROM sessions s JOIN accounts a ON a.id=s.account JOIN team t ON a.team_id=t.id
  WHERE a.enabled AND s.expires>now() AND s.digest=$1`, digest(sessionToken(r))).Scan(&data)

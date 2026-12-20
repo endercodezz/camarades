@@ -125,6 +125,7 @@ func TestGateway(t *testing.T) {
 		t.Fatal("no session")
 	}
 	call("GET", "/admin/state", session.Token, "", 401)
+	testChatGPT(t, db, h, session.Token)
 	var k struct{ Key string }
 	if err = json.Unmarshal([]byte(create("keys", `{"name":"dev","daily":20,"account":1}`)), &k); err != nil {
 		t.Fatal(err)

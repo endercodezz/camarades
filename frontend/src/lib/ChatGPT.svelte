@@ -1,0 +1,218 @@
+<script lang="ts">
+  import { onDestroy } from "svelte";
+  import { t, message } from "./i18n.svelte";
+  import { formatDateTime } from "./format";
+  import type { Snapshot } from "./api";
+
+  let {
+    token,
+    accounts,
+    save,
+  }: {
+    token: string;
+    accounts: Snapshot["chatgpt"];
+    save: (path?: string, method?: string) => Promise<boolean>;
+  } = $props();
+  let name = $state(""),
+    error = $state(""),
+    code = $state(""),
+    url = $state("");
+  let pending = $state<AbortController>();
+  let upload: HTMLInputElement;
+  function cancel() {
+    pending?.abort();
+    code = "";
+    url = "";
+  }
+  onDestroy(cancel);
+
+  async function connect(path: string, file?: File) {
+    if (pending) return;
+    const control = new AbortController();
+    pending = control;
+    error = "";
+    try {
+      let auth: unknown;
+      if (file) {
+        if (file.size > 65536) throw new Error("Invalid Codex auth.json");
+        try {
+          auth = JSON.parse(await file.text());
+        } catch {
+          throw new Error("Invalid Codex auth.json");
+        }
+      }
+      const response = await fetch("/admin/chatgpt/" + path, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name, auth }),
+        signal: control.signal,
+      });
+      if (!response.ok) throw new Error((await response.json()).error.message);
+      if (!response.body) throw new Error("Codex connection failed");
+      const reader = response.body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      let buffer = "";
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("Codex connection failed");
+        buffer += chunk.value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const event = JSON.parse(line);
+          if (event.failure) throw new Error(event.failure);
+          if (
+            event.code &&
+            event.url === "https://auth.openai.com/codex/device"
+          ) {
+            url = event.url;
+            code = event.code;
+          }
+          if (event.id) {
+            if (!path.endsWith("/refresh")) name = "";
+            if (!control.signal.aborted) await save();
+            return;
+          }
+        }
+      }
+    } catch (e) {
+      if (!control.signal.aborted)
+        error = e instanceof Error ? e.message : "Codex connection failed";
+    } finally {
+      pending = undefined;
+      code = "";
+      url = "";
+    }
+  }
+</script>
+
+<section>
+  <h2>ChatGPT · Codex</h2>
+  <p>
+    {t(
+      "Only the administrator can check Codex limits. These accounts are not shared with team API keys.",
+    )}
+  </p>
+  <form
+    class="inline"
+    onsubmit={(e) => {
+      e.preventDefault();
+      connect("login");
+    }}
+  >
+    <label>
+      {t("Account label")}<input
+        required
+        bind:value={name}
+        maxlength="120"
+        disabled={!!pending}
+        placeholder="Codex"
+      />
+    </label>
+    {#if pending}
+      <button type="button" onclick={cancel}>{t("Cancel")}</button>
+    {:else}
+      <button class="primary">{t("Sign in with ChatGPT")}</button>
+      <button
+        type="button"
+        disabled={!name.trim()}
+        onclick={() => upload.click()}
+      >
+        {t("Import auth.json")}
+      </button>
+    {/if}
+    <input
+      hidden
+      type="file"
+      accept=".json,application/json"
+      bind:this={upload}
+      onchange={() => {
+        const f = upload.files?.[0];
+        upload.value = "";
+        if (f) connect("import", f);
+      }}
+    />
+  </form>
+  {#if code}
+    <div class="setup">
+      <a href={url} target="_blank" rel="noopener noreferrer">
+        {t("Open OpenAI and enter the device code")}
+      </a>
+      <strong>{code}</strong>
+      <p>{t("Keep this page open. Never share your code.")}</p>
+    </div>
+  {:else if pending}<p role="status">{t("Contacting Codex…")}</p>{/if}
+  {#if error}<p role="alert">{message(error)}</p>{/if}
+  {#if accounts.length}
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>{t("Account label")}</th><th>{t("Codex limits")}</th><th>
+              {t("Last checked")}
+            </th><th>{t("Actions")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each accounts as account (account.id)}
+            <tr>
+              <td>{account.name}</td><td>
+                {#if account.limits?.primary || account.limits?.secondary}
+                  {#each [account.limits.primary, account.limits.secondary] as win}
+                    {#if win}<div>
+                        {win.windowDurationMins ?? "—"}
+                        {t("min")} · {100 - win.usedPercent}% {t("left")}
+                        {#if win.resetsAt}<br />{t("Reset")} · {formatDateTime(
+                            new Date(win.resetsAt * 1000).toISOString(),
+                          )}{/if}
+                      </div>{/if}
+                  {/each}
+                {:else}{t("Limits unavailable")}{/if}
+              </td><td>{formatDateTime(account.checked)}</td>
+              <td>
+                <div class="actions">
+                  <button
+                    disabled={!!pending}
+                    onclick={() => connect(account.id + "/refresh")}
+                  >
+                    {t("Refresh")}
+                  </button>
+                  <button
+                    disabled={!!pending}
+                    onclick={() => {
+                      if (confirm(t("Remove") + " " + account.name + "?"))
+                        save("chatgpt/" + account.id, "DELETE");
+                    }}
+                  >
+                    {t("Remove")}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+</section>
+
+<style>
+  section {
+    margin-bottom: 36px;
+  }
+  strong {
+    display: block;
+    font-size: 24px;
+    letter-spacing: 0.06em;
+    margin: 8px 0;
+    user-select: all;
+  }
+  a {
+    color: var(--accent);
+  }
+</style>

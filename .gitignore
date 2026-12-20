@@ -1,11 +1,9 @@
-.upstream/
 .env
 *.exe
 *.log
 node_modules/
 dist/
-.local/
+/.tmp/
 coverage.out
-build-cache/*
-!build-cache/README.md
 bin/
+auth.json

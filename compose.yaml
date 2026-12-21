@@ -57,6 +57,9 @@ services:
       UPDATE_CHECK: "${UPDATE_CHECK:-true}"
       UPDATE_REPOSITORY: "${UPDATE_REPOSITORY:-}"
       PROVIDER_ALLOWED_NETWORKS: "${PROVIDER_ALLOWED_NETWORKS:-}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      GOOGLE_REDIRECT_URI: "${GOOGLE_REDIRECT_URI:-}"
     volumes:
       - secrets:/run/camarades:ro
     read_only: true

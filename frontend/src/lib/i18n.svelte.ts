@@ -97,13 +97,34 @@ const ru = {
     "Я согласен, что команда будет пользоваться этим ключом за мой счёт.",
   "I understand the account may be banned and agree to share it with my team.":
     "Я понимаю, что аккаунт могут заблокировать, и соглашаюсь поделиться им с командой.",
-  "Members offered provider keys or ChatGPT accounts. Check the address before approving: team requests will be sent there.":
-    "Участники предложили ключи провайдеров или аккаунты ChatGPT. Перед одобрением проверьте адрес: туда будут уходить запросы команды.",
+  "Members offered provider keys or accounts. Check the destination before approving.":
+    "Участники предложили ключи или аккаунты. Перед одобрением проверьте, куда будут уходить запросы команды.",
   "Model IDs, comma-separated": "ID моделей через запятую",
   "My offers": "Мои предложения",
   "Offer key": "Предложить ключ",
-  "Offer your own provider key or ChatGPT account to your team. An administrator approves each offer before teammates can use it. You can withdraw it at any time.":
-    "Предложите команде свой ключ провайдера или аккаунт ChatGPT. Администратор одобряет каждое предложение, прежде чем им смогут пользоваться другие. Отозвать его можно в любой момент.",
+  "Offer your own provider key, ChatGPT or Gemini account to your team. An administrator approves each offer before teammates can use it. You can withdraw it at any time.":
+    "Предложите команде свой ключ провайдера, аккаунт ChatGPT или Gemini. Администратор одобряет каждое предложение, прежде чем им смогут пользоваться другие. Отозвать его можно в любой момент.",
+  "Requests use Vertex AI and may incur charges on this Google Cloud project. A Gemini subscription alone is insufficient.":
+    "Запросы идут через Vertex AI и могут оплачиваться из бюджета проекта Google Cloud. Одной подписки Gemini недостаточно.",
+  "Publish a gemini-… model on Gemini OAuth. Administrator accounts serve all teams. The next eligible account is tried on a rate limit.":
+    "Опубликуйте модель gemini-… у провайдера Gemini OAuth. Аккаунты администратора доступны всем командам. При исчерпании лимита запрос перейдёт к следующему доступному аккаунту.",
+  "Google Cloud project ID": "ID проекта Google Cloud",
+  "Google grants broad cloud-platform access. Use an account with minimal project permissions.":
+    "Google запрашивает широкий доступ cloud-platform. Используйте аккаунт с минимальными правами на проект.",
+  "I accept the risk of a Google account ban and agree to share access at my expense.":
+    "Я понимаю риск блокировки аккаунта Google и согласен предоставить доступ за свой счёт.",
+  "Google OAuth is not configured": "Администратору нужно настроить Google OAuth на сервере",
+  "Check the account label and Google Cloud project ID": "Проверьте название аккаунта и ID проекта Google Cloud",
+  "Sign in with Google": "Войти через Google",
+  "Continue to Google": "Продолжить в Google",
+  "Start over": "Начать заново",
+  "Complete sign-in within 10 minutes in this browser. Keep this tab open.":
+    "Завершите вход в этом браузере в течение 10 минут. Оставьте эту вкладку открытой.",
+  "Google sign-in complete. You can close this tab and return to the panel.":
+    "Вход через Google завершён. Можно закрыть эту вкладку и вернуться в панель.",
+  "No Gemini account available": "Нет доступных аккаунтов Gemini",
+  "All Gemini accounts are paused": "Все аккаунты Gemini на паузе до сброса лимитов",
+  "Invalid Gemini model": "Проверьте ID модели Gemini",
   "Offered by": "Предложил",
   "Offers awaiting approval": "Предложения ждут одобрения",
   Reject: "Отклонить",
@@ -183,8 +204,13 @@ const ru = {
   "Save these single-use backup codes now. They appear once.":
     "Сохраните одноразовые резервные коды. Повторно увидеть их нельзя.",
   "Set up authenticator": "Подключить приложение",
-  "Enter this key in your authenticator within 10 minutes (TOTP, SHA-1, 6 digits, 30 seconds).":
-    "Введите этот ключ в приложение в течение 10 минут (TOTP, SHA-1, 6 цифр, 30 секунд).",
+  "Scan the QR code in your authenticator and confirm within 10 minutes.":
+    "Отсканируйте QR-код в приложении и подтвердите настройку в течение 10 минут.",
+  "Authenticator QR code": "QR-код для приложения-аутентификатора",
+  "Or enter this key manually (TOTP, SHA-1, 6 digits, 30 seconds).":
+    "Или введите ключ вручную (TOTP, SHA-1, 6 цифр, 30 секунд).",
+  "Copy key": "Скопировать",
+  "Setup expired. Start again.": "Время истекло. Начните настройку заново.",
   "Other sessions will be signed out. Use a fresh code.":
     "Остальные сеансы завершатся. Используйте новый код.",
   "Authenticator or backup code": "Код из приложения или резервный код",
@@ -319,6 +345,20 @@ const ru = {
     "Чтобы подключить модель, сначала добавьте провайдера.",
   "Team member": "Участник команды",
   "Provider name": "Название провайдера",
+  "OpenAI-compatible": "OpenAI-совместимый",
+  "Gemini (API key)": "Gemini (ключ)",
+  "I accept the risk of a provider ban and agree to pay for team requests using this key.":
+    "Я понимаю риск блокировки провайдером и согласен оплачивать запросы команды по этому ключу.",
+  "Check connection": "Проверить подключение",
+  "Checking…": "Проверяем…",
+  "Connected. Available models": "Подключено. Доступно моделей",
+  "Select a model": "Выберите модель",
+  "Provider rejected the API key (401/403)":
+    "Провайдер отклонил ключ (401/403). Проверьте ключ и его права.",
+  "Models endpoint not found (404). Check the base URL.":
+    "Путь /models не найден (404). Проверьте базовый URL и версию API.",
+  "Invalid model list": "Провайдер вернул некорректный список моделей",
+  "Provider timed out": "Провайдер не ответил вовремя",
   Protocol: "Протокол",
   "Base URL including version": "Базовый URL с версией API",
   "Provider API key": "API-ключ провайдера",

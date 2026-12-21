@@ -104,6 +104,27 @@ const known: Record<string, { title: Text; hint: Text }> = {
       "Подключите аккаунт ChatGPT или включите отключённый в «Провайдерах».",
     ],
   },
+  "All Gemini accounts are paused": {
+    title: ["All Gemini accounts paused", "Все аккаунты Gemini на паузе"],
+    hint: [
+      "Wait for the pause to end or check the Vertex AI project quota.",
+      "Дождитесь конца паузы или проверьте квоту проекта Vertex AI.",
+    ],
+  },
+  "No Gemini account available": {
+    title: ["No Gemini account", "Нет доступного аккаунта Gemini"],
+    hint: [
+      "Connect or approve a Gemini account for this team.",
+      "Подключите или одобрите аккаунт Gemini для этой команды.",
+    ],
+  },
+  "Google OAuth is not configured": {
+    title: ["Google OAuth unavailable", "Google OAuth недоступен"],
+    hint: [
+      "Check the OAuth client settings on the gateway.",
+      "Проверьте настройки клиента OAuth на сервере шлюза.",
+    ],
+  },
   "Database unavailable": {
     title: ["Database unavailable", "База данных недоступна"],
     hint: [

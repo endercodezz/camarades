@@ -3,19 +3,23 @@
   import { t } from "./i18n.svelte";
   import type { Snapshot } from "./api";
   import Icon from "./Icon.svelte";
+  import ModelDiscovery from "./ModelDiscovery.svelte";
   import ProviderFields from "./ProviderFields.svelte";
   import { addedRows } from "./motion";
   const highlight = addedRows();
   let {
+    token,
     data,
     kind,
     save,
   }: {
+    token: string;
     data: Snapshot;
     kind: "providers" | "models";
     save: (path: string, method: string, body?: object) => Promise<boolean>;
   } = $props();
   let name = $state(""),
+    consent = $state(false),
     base = $state(""),
     protocol = $state("openai"),
     secret = $state(""),
@@ -23,16 +27,18 @@
     daily = $state(100),
     upstream = $state(""),
     team = $state(1);
+  const selected = $derived(data.providers.find((p) => p.id === provider));
   async function add(e: SubmitEvent) {
     e.preventDefault();
     const payload =
       kind === "providers"
-        ? { name, base, protocol, secret }
+        ? { name, base, protocol, secret, consent }
         : { name, provider, team, upstream, daily };
     if (await save(kind, "POST", payload)) {
       name = "";
       secret = "";
       base = "";
+      consent = false;
       upstream = "";
     }
   }
@@ -42,18 +48,18 @@
   <p class="empty">{t("Add a provider first to connect a model.")}</p>
 {:else}
   <form class="inline" onsubmit={add}>
-    <label>
-      {kind === "models" ? t("Model name") : t("Provider name")}<input
-        required
-        bind:value={name}
-        placeholder={kind === "models" ? "gpt-4.1" : "OpenAI"}
-      />
-    </label>
     {#if kind === "providers"}
-      <ProviderFields bind:protocol bind:base bind:secret />
+      <ProviderFields {token} bind:name bind:consent bind:protocol bind:base bind:secret />
     {:else if kind === "models"}
       <label>
-        {t("Provider")}<select required bind:value={provider}>
+        {t("Model name")}<input required bind:value={name} placeholder="gpt-4.1" />
+      </label>
+      <label>
+        {t("Provider")}<select
+          required
+          bind:value={provider}
+          onchange={() => (upstream = "")}
+        >
           <option disabled value={undefined}>
             {t("Select provider")}
           </option>{#each data.providers as p}<option value={p.id}>
@@ -64,6 +70,18 @@
       <label>
         {t("Upstream ID (optional)")}<input bind:value={upstream} />
       </label>
+      {#if selected?.protocol === "openai" && selected.enabled && selected.status === "approved" && !selected.owner}
+        {#key provider}
+          <ModelDiscovery
+            {token}
+            path={"providers/" + provider + "/models"}
+            pick={(id) => {
+              upstream = id;
+              if (!name) name = id;
+            }}
+          />
+        {/key}
+      {/if}
       <label>
         {t("Team")}<select bind:value={team}>
           {#each data.teams as g}<option value={g.id}>{g.name}</option>{/each}
@@ -81,7 +99,7 @@
         <span class="hint">{t("Set a positive daily request limit")}</span>
       </label>
     {/if}
-    <button class="primary">
+    <button class="primary" disabled={kind === "providers" && !consent}>
       <Icon name="plus" size={17} />{kind === "models"
         ? t("Add model")
         : t("Add provider")}

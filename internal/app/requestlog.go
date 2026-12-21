@@ -61,6 +61,7 @@ var errorCode = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
 func providerError(body io.Reader) string {
 	var e struct {
 		Type  string `json:"type"`
+		Code  any    `json:"code"`
 		Error struct {
 			Type string `json:"type"`
 			Code any    `json:"code"`
@@ -73,8 +74,13 @@ func providerError(body io.Reader) string {
 	if json.Unmarshal(data, &e) != nil {
 		return ""
 	}
+	// Mistral also returns a flat {type, code, message} error.
+	code, kind := e.Error.Code, e.Error.Type
+	if code == nil && kind == "" {
+		code, kind = e.Code, e.Type
+	}
 	var parts []string
-	for _, v := range []any{e.Error.Code, e.Error.Type} {
+	for _, v := range []any{code, kind} {
 		if s := fmt.Sprint(v); v != nil && s != "" && errorCode.MatchString(s) && !strings.EqualFold(s, "error") {
 			parts = append(parts, s)
 		}

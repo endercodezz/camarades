@@ -3,6 +3,7 @@
   import { t } from "./i18n.svelte";
   import { confirmAction } from "./Confirmation.svelte";
   import ChatGPT from "./ChatGPT.svelte";
+  import Gemini from "./Gemini.svelte";
   import ProviderFields from "./ProviderFields.svelte";
 
   let {
@@ -15,12 +16,20 @@
     save: (path?: string, method?: string, body?: object) => Promise<boolean>;
   } = $props();
   let keyConsent = $state(false),
-    accountConsent = $state(false),
+    name = $state(""),
     protocol = $state("openai"),
     base = $state(""),
-    secret = $state("");
+    secret = $state(""),
+    modelIDs = $state("");
 
-  async function offer(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+  function pick(id: string) {
+    const ids = modelIDs.split(/[\s,]+/).filter(Boolean);
+    if (!ids.includes(id)) modelIDs = [...ids, id].join(", ");
+  }
+
+  async function offer(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -29,7 +38,7 @@
       .filter(Boolean);
     if (
       await save("/me/providers", "POST", {
-        name: data.get("name"),
+        name,
         base,
         protocol,
         secret,
@@ -38,7 +47,7 @@
       })
     ) {
       form.reset();
-      base = secret = "";
+      name = base = secret = modelIDs = "";
       keyConsent = false;
     }
   }
@@ -48,7 +57,11 @@
       : status === "rejected"
         ? t("Rejected")
         : t("Approved");
-  async function withdraw(kind: "providers" | "chatgpt", id: number, name: string) {
+  async function withdraw(
+    kind: "providers" | "chatgpt" | "gemini",
+    id: number,
+    name: string,
+  ) {
     if (await confirmAction(t("Withdraw") + " " + name + "?"))
       await save("/me/" + kind + "/" + id, "DELETE");
   }
@@ -58,7 +71,7 @@
   <h2>{t("Share access")}</h2>
   <p>
     {t(
-      "Offer your own provider key or ChatGPT account to your team. An administrator approves each offer before teammates can use it. You can withdraw it at any time.",
+      "Offer your own provider key, ChatGPT or Gemini account to your team. An administrator approves each offer before teammates can use it. You can withdraw it at any time.",
     )}
   </p>
 
@@ -69,18 +82,23 @@
     )}
   </p>
   <form class="inline offer" onsubmit={offer}>
-    <label>{t("Name")}<input name="name" required maxlength="160" /></label>
-    <ProviderFields bind:protocol bind:base bind:secret />
+    <ProviderFields
+      {token}
+      {pick}
+      resetModels={() => (modelIDs = "")}
+      bind:name
+      bind:consent={keyConsent}
+      bind:protocol
+      bind:base
+      bind:secret
+    />
     <label>
       {t("Model IDs, comma-separated")}<input
         name="models"
+        bind:value={modelIDs}
         required
         placeholder="gpt-5, gpt-5-mini"
       />
-    </label>
-    <label class="consent">
-      <input type="checkbox" bind:checked={keyConsent} required />
-      {t("I agree that my team will use this key at my expense.")}
     </label>
     <button class="primary" disabled={!keyConsent}>{t("Offer key")}</button>
   </form>
@@ -91,29 +109,19 @@
       "Sharing a ChatGPT account with other people may violate OpenAI’s terms of use. OpenAI can limit or permanently ban the account. Your teammates’ requests will spend your subscription limits. You share the account at your own risk.",
     )}
   </p>
-  <label class="consent">
-    <input type="checkbox" bind:checked={accountConsent} />
-    {t(
-      "I understand the account may be banned and agree to share it with my team.",
-    )}
-  </label>
-  <ChatGPT
-    {token}
-    active
-    accounts={[]}
-    {save}
-    endpoint="/me/chatgpt/"
-    consent={accountConsent}
-  />
+  <ChatGPT {token} active accounts={[]} {save} endpoint="/me/chatgpt/" />
 
-  {#if info.offers.providers.length || info.offers.chatgpt.length}
+  <Gemini {token} {save} />
+
+  {#if info.offers.providers.length || info.offers.chatgpt.length || info.offers.gemini.length}
     <h3>{t("My offers")}</h3>
     <div class="scroll">
       <table>
         <thead>
           <tr>
-            <th>{t("Name")}</th><th>{t("Details")}</th><th>{t("Status")}</th
-            ><th>{t("Actions")}</th>
+            <th>{t("Name")}</th><th>{t("Details")}</th><th>
+              {t("Status")}
+            </th><th>{t("Actions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -121,13 +129,25 @@
             <tr>
               <td>{p.name}</td>
               <td>
-                {p.protocol} · <code>{p.base}</code><br /><small class="detail"
-                  >{p.models.join(", ")}</small
-                >
+                {p.protocol} · <code>{p.base}</code><br /><small class="detail">
+                  {p.models.join(", ")}
+                </small>
               </td>
               <td>{label(p.status)}</td>
               <td>
                 <button onclick={() => withdraw("providers", p.id, p.name)}>
+                  {t("Withdraw")}
+                </button>
+              </td>
+            </tr>
+          {/each}
+          {#each info.offers.gemini as g (g.id)}
+            <tr>
+              <td>{g.name}</td>
+              <td>Gemini · {g.project}</td>
+              <td>{label(g.status)}</td>
+              <td>
+                <button onclick={() => withdraw("gemini", g.id, g.name)}>
                   {t("Withdraw")}
                 </button>
               </td>
@@ -162,15 +182,5 @@
     border-left: 3px solid #d29922;
     padding-left: 12px;
     color: inherit;
-  }
-  .consent {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    flex-direction: row;
-  }
-  .consent input {
-    width: auto;
-    margin-top: 3px;
   }
 </style>

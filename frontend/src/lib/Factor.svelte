@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import Provisioning from "./Provisioning.svelte";
   import { appear } from "./motion";
   import { request } from "./api";
   import { message, t } from "./i18n.svelte";
@@ -22,16 +23,29 @@
   });
   const session = new AbortController();
   onDestroy(() => session.abort());
-  let secret = $state(""),
+  type Setup = { secret: string; uri: string; pendingUntil: string };
+  let setup = $state<Setup>(),
     codes = $state<string[]>([]),
     error = $state("");
+  $effect(() => {
+    if (!setup) return;
+    const remaining = Date.parse(setup.pendingUntil) - Date.now();
+    const expire = () => {
+      setup = undefined;
+      error = "Setup expired. Start again.";
+    };
+    if (!(remaining > 0)) return expire();
+    const timer = window.setTimeout(expire, Math.min(remaining, 600_000));
+    return () => clearTimeout(timer);
+  });
+
   async function update(form?: HTMLFormElement) {
     if (busy) return;
     busy = true;
     error = "";
     try {
       if (!form) {
-        const result = await request<{ secret: string }>(
+        const result = await request<Setup>(
           token,
           "/auth/totp/setup",
           "POST",
@@ -39,7 +53,7 @@
           session.signal,
         );
         if (session.signal.aborted) return;
-        secret = result.secret;
+        setup = result;
         return;
       }
       const result = await request<{ codes: string[] | null }>(
@@ -52,7 +66,8 @@
       if (session.signal.aborted) return;
       form.reset();
       codes = result.codes ?? [];
-      secret = "";
+      setup = undefined;
+      error = "";
       enabled = !enabled;
     } catch (e) {
       error = e instanceof Error ? e.message : "Network";
@@ -78,27 +93,21 @@
         <button onclick={() => (codes = [])}>{t("Dismiss")}</button>
       </section>
     {/if}
-  {:else if !enabled && !secret}
+  {:else if !enabled && !setup}
     <button disabled={busy} onclick={() => update()}>
       {t("Set up authenticator")}
     </button>
   {:else}
-    {#if secret && visible && open}
-      <p>
-        {t(
-          "Enter this key in your authenticator within 10 minutes (TOTP, SHA-1, 6 digits, 30 seconds).",
-        )}
-      </p>
-      <code>{secret}</code>
-      <button
-        disabled={busy}
-        onclick={() => {
-          secret = "";
+    {#if setup && visible && open}
+      <Provisioning
+        uri={setup.uri}
+        secret={setup.secret}
+        {busy}
+        cancel={() => {
+          setup = undefined;
           error = "";
         }}
-      >
-        {t("Cancel")}
-      </button>
+      />
     {/if}
     <p>{t("Other sessions will be signed out. Use a fresh code.")}</p>
     <form

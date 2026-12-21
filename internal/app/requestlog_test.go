@@ -9,6 +9,7 @@ import (
 
 func TestProviderError(t *testing.T) {
 	for body, want := range map[string]string{
+		`{"type":"rate_limit_exceeded","code":429,"message":"private"}`:                                      "429 rate_limit_exceeded",
 		`{"error":{"message":"secret prompt text","type":"invalid_request_error","code":"model_not_found"}}`: "model_not_found invalid_request_error",
 		`{"type":"error","error":{"type":"overloaded_error","message":"x"}}`:                                 "overloaded_error",
 		`{"error":{"code":429,"type":"rate limit with spaces"}}`:                                             "429",

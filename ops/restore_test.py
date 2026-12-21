@@ -63,7 +63,7 @@ secret = post(8080, "auth/totp/setup", {}, token)["secret"]
 initial_step = int(time.time()/30)
 post(8080, "auth/totp/enable", dict(password=password, code=code(initial_step)), token)
 provider = post(8080, "admin/providers", dict(name="fixture", protocol="openai",
-                base="https://fixture.local:9443/v1", secret="fixture"), token)
+                base="https://fixture.local:9443/v1", secret="fixture", consent=True), token)
 post(8080, "admin/models", dict(name="check", provider=provider["id"]), token)
 key = post(8080, "admin/keys", dict(name="member", account=1, daily=10), token)["key"]
 run("sh", "ops/backup.sh", str(work))

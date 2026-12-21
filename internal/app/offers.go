@@ -14,11 +14,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Members may offer their own provider keys and ChatGPT accounts. An offer
+// Members may offer their own provider keys and subscription accounts. An offer
 // records the member's consent and is unused until an administrator approves it.
 const (
 	maxProviderOffers = 3
 	maxChatGPTOffers  = 2
+	maxGeminiOffers   = 2
 	maxOfferedModels  = 10
 )
 
@@ -148,8 +149,8 @@ func (g *gateway) withdraw(w http.ResponseWriter, r *http.Request) {
 	}
 	var removed int64
 	err = g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
-		if r.PathValue("kind") == "chatgpt" {
-			tag, err := tx.Exec(ctx, "DELETE FROM chatgpt_accounts WHERE id=$1 AND owner=$2", id, from.id)
+		if kind := r.PathValue("kind"); kind == "chatgpt" || kind == "gemini" {
+			tag, err := tx.Exec(ctx, "DELETE FROM "+kind+"_accounts WHERE id=$1 AND owner=$2", id, from.id)
 			removed = tag.RowsAffected()
 			return err
 		}
@@ -182,6 +183,8 @@ func (g *gateway) decide(w http.ResponseWriter, r *http.Request) {
 	table := "providers"
 	if strings.HasPrefix(r.URL.Path, "/admin/chatgpt/") {
 		table = "chatgpt_accounts"
+	} else if strings.HasPrefix(r.URL.Path, "/admin/gemini/") {
+		table = "gemini_accounts"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
@@ -189,6 +192,10 @@ func (g *gateway) decide(w http.ResponseWriter, r *http.Request) {
 	err = g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
 		var err error
 		tag, err = tx.Exec(ctx, "UPDATE "+table+" SET status=$1 WHERE id=$2 AND status='pending'", status, id)
+		if err == nil && tag.RowsAffected() == 1 && table == "gemini_accounts" && status == "approved" {
+			_, err = tx.Exec(ctx, geminiProvider)
+			return err
+		}
 		if err != nil || table != "providers" || status != "rejected" || tag.RowsAffected() == 0 {
 			return err
 		}

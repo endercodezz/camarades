@@ -7,6 +7,7 @@ import (
 )
 
 const snapshot = `SELECT json_build_object(
+ 'gemini',ARRAY(SELECT json_build_object('id',id,'name',name,'project',project,'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END,'status',status,'owner',(SELECT name FROM accounts WHERE id=gemini_accounts.owner),'team',team_id,'consented',consented) FROM gemini_accounts ORDER BY status='pending' DESC, id),
  'chatgpt',ARRAY(SELECT json_build_object('id',id,'name',name,'limits',limits,'checked',checked,'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END,'status',status,'owner',(SELECT name FROM accounts WHERE id=chatgpt_accounts.owner),'team',team_id,'consented',consented) FROM chatgpt_accounts ORDER BY status='pending' DESC, id),
  'team', (SELECT json_build_object('name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END) FROM team WHERE id=1),
  'teams', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'defaultKeyDaily',default_key_daily) FROM team ORDER BY id),
@@ -72,6 +73,8 @@ func (g *gateway) me(w http.ResponseWriter, r *http.Request) {
  'remaining',greatest(0,m.daily-CASE WHEN m.day=current_date THEN m.used ELSE 0 END))
  FROM models m JOIN live_providers p ON p.id=m.provider WHERE m.team_id=t.id AND m.enabled ORDER BY m.name),
  'offers',json_build_object(
+  'gemini',ARRAY(SELECT json_build_object('id',g.id,'name',g.name,'project',g.project,'status',g.status,'enabled',g.enabled)
+   FROM gemini_accounts g WHERE g.owner=a.id ORDER BY g.id),
   'providers',ARRAY(SELECT json_build_object('id',p.id,'name',p.name,'base',p.base,'protocol',p.protocol,'status',p.status,'enabled',p.enabled,
    'models',ARRAY(SELECT m.name FROM models m WHERE m.provider=p.id ORDER BY m.name)) FROM providers p WHERE p.owner=a.id ORDER BY p.id),
   'chatgpt',ARRAY(SELECT json_build_object('id',c.id,'name',c.name,'status',c.status,'enabled',c.enabled) FROM chatgpt_accounts c WHERE c.owner=a.id ORDER BY c.id)))

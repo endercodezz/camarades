@@ -109,7 +109,12 @@ func main() {
 		}
 		private = append(private, network.Masked())
 	}
-	handler := app.New(db, app.Options{Master: secret("MASTER_KEY"), UI: os.Getenv("UI_DIR"), Proxy: proxy, Updates: updates, PrivateProviders: private})
+	google := app.GoogleOAuth{
+		ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
+		ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
+		RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
+	}
+	handler := app.New(db, app.Options{Master: secret("MASTER_KEY"), UI: os.Getenv("UI_DIR"), Proxy: proxy, Updates: updates, PrivateProviders: private, Google: google})
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, WriteTimeout: 11 * time.Minute, MaxHeaderBytes: 32768}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()

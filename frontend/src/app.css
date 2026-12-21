@@ -743,6 +743,19 @@ details {
 .inline label.wide {
   flex-basis: 240px;
 }
+.inline label.consent {
+  display: flex;
+  align-items: flex-start;
+  flex-basis: 280px;
+  gap: 8px;
+}
+.inline .consent input {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin-top: 3px;
+}
 .inline button {
   flex: none;
 }
@@ -1070,6 +1083,7 @@ dialog .actions {
     flex-direction: column;
   }
   .inline label,
+  .inline label.consent,
   .inline label.wide {
     flex: auto;
   }

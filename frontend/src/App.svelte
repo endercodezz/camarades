@@ -14,6 +14,7 @@
   import Login from "./lib/Login.svelte";
   import Chat from "./lib/Chat.svelte";
   import ChatGPT from "./lib/ChatGPT.svelte";
+  import Gemini from "./lib/Gemini.svelte";
   import Factor from "./lib/Factor.svelte";
   import Records from "./lib/Records.svelte";
   import Logs from "./lib/Logs.svelte";
@@ -402,13 +403,14 @@
           {save}
           active={page === PROVIDERS}
         />
+        <Gemini {token} accounts={data.gemini} {save} />
         <h2>{t("Add provider")}</h2>
-        <Resources {data} {save} kind="providers" />
+        <Resources {token} {data} {save} kind="providers" />
         <h2>{t("Add model")}</h2>
         <p class="hint">
           {t("A model is the name the team uses in requests. It points to a provider and has its own daily limit.")}
         </p>
-        <Resources {data} {save} kind="models" />
+        <Resources {token} {data} {save} kind="models" />
       </fieldset>
     {/if}
     {#if page === ACTIVITY}

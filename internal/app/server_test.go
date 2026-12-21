@@ -17,6 +17,13 @@ import (
 	"time"
 )
 
+func TestTOTPURI(t *testing.T) {
+	got := totpURI("И +/:?#", "TEST")
+	if got != "otpauth://totp/Camarades:%D0%98%20%2B%2F%3A%3F%23?secret=TEST&issuer=Camarades&algorithm=SHA1&digits=6&period=30" {
+		t.Fatal("incorrect label escaping or TOTP settings")
+	}
+}
+
 func TestAdminBoundary(t *testing.T) {
 	h := New(nil, Options{Master: "master"})
 	for _, path := range []string{"/admin/state", "/admin/keys", "/", "/v1/models"} {
@@ -96,10 +103,31 @@ func TestGateway(t *testing.T) {
 	defer db.Close()
 	t.Run("doctor", func(t *testing.T) { testDoctor(t, db) })
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer provider-secret" || r.Header.Get("Cookie") != "" || r.URL.Path != "/v1/chat/completions" {
+		if r.Header.Get("Authorization") != "Bearer provider-secret" || r.Header.Get("Cookie") != "" || r.Header.Get("Anthropic-Beta") != "" {
 			t.Error("credential or path isolation")
 		}
-		fmt.Fprint(w, `{"ok":true}`)
+		switch r.URL.Path {
+		case "/v1/models":
+			if r.Method != "GET" {
+				t.Error("expected model lookup")
+			}
+			fmt.Fprint(w, `{"data":[{"id":"offered"}]}`)
+		case "/v1/embeddings":
+			fmt.Fprint(w, `{"data":[{"embedding":[0.5]}]}`)
+		case "/v1/chat/completions":
+			var body struct{ Stream bool }
+			if json.NewDecoder(r.Body).Decode(&body) != nil {
+				t.Error("invalid chat request")
+			}
+			if body.Stream {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {}\n\ndata: [DONE]\n\n")
+				return
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			t.Error("unexpected provider path")
+		}
 	}))
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
@@ -134,7 +162,8 @@ func TestGateway(t *testing.T) {
 	}
 	root := rootSession.Token
 	create := func(kind, body string) string { return call("POST", "/admin/"+kind, root, body, 201) }
-	create("providers", fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret"}`, up.URL))
+	call("POST", "/admin/providers", root, fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret"}`, up.URL), 400)
+	create("providers", fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret","consent":true}`, up.URL))
 	create("models", `{"name":"demo","provider":1}`)
 	passwords := map[string]string{}
 	addAccount := func(name, role string) {
@@ -309,9 +338,15 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("GET", "/v1/models", unrelated, "", 401)
 	call("POST", "/auth/totp/setup", k.Key, "", 401)
 	second := login("dev3", passwords["dev3"])
-	var setup struct{ Secret string }
+	var setup struct {
+		Secret, URI  string
+		PendingUntil time.Time
+	}
 	if json.Unmarshal([]byte(call("POST", "/auth/totp/setup", unrelated, "", 200)), &setup) != nil || setup.Secret == "" {
 		t.Fatal("setup failed")
+	}
+	if setup.URI != totpURI("dev3", setup.Secret) || time.Until(setup.PendingUntil) < 9*time.Minute || time.Until(setup.PendingUntil) > 10*time.Minute+time.Second {
+		t.Fatal("incorrect provisioning URI or deadline")
 	}
 	body := func(code string) string { return fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["dev3"], code) }
 	call("POST", "/auth/totp/enable", second, body("invalid"), 409)
@@ -412,9 +447,12 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		t.Error("missing 2FA requirement message")
 	}
 	call("GET", "/admin/state", login("dev2", "new-test-password"), "", 401)
-	var factor struct{ Secret string }
+	var factor struct{ Secret, URI string }
 	if json.Unmarshal([]byte(call("POST", "/auth/totp/setup", guarded, "", 200)), &factor) != nil || factor.Secret == "" {
 		t.Fatal("setup failed")
+	}
+	if factor.URI != totpURI("guarded", factor.Secret) {
+		t.Fatal("wrong administrator setup label")
 	}
 	enable, err := totp.GenerateCode(factor.Secret, time.Now())
 	if err != nil {
@@ -424,6 +462,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("GET", "/admin/state", guarded, "", 200)
 	// Offers need the live 2FA session that testSessionIdle expires.
 	testOffers(t, call, login, up.URL, guarded)
+	t.Run("provider presets and Google OAuth", func(t *testing.T) { testProviders(t, db, guarded) })
 	testSessionIdle(t, db, call, guarded)
 }
 
@@ -442,6 +481,14 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 		t.Fatal("key not issued")
 	}
 	member := login("sharer", account.Password)
+	check := fmt.Sprintf(`{"base":"%s/v1/","secret":"provider-secret","consent":true}`, upstream)
+	call("POST", "/admin/providers/check", member, check, 401)
+	call("POST", "/me/providers/check", admin, check, 401)
+	for path, session := range map[string]string{"/me/providers/check": member, "/admin/providers/check": admin, "/admin/providers/1/models": admin} {
+		if strings.TrimSpace(call("POST", path, session, check, 200)) != `["offered"]` {
+			t.Error("unexpected model list")
+		}
+	}
 	offer := func(name, model string, consent bool) string {
 		return fmt.Sprintf(`{"name":%q,"base":"%s/v1","protocol":"openai","secret":"provider-secret","models":[%q],"consent":%t}`, name, upstream, model, consent)
 	}
@@ -459,7 +506,16 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 	chat(404)
 	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), admin, "", 204)
 	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), admin, "", 404)
-	chat(200)
+	call("POST", fmt.Sprintf("/admin/providers/%d/models", created.ID), admin, "", 404)
+	if !strings.Contains(call("POST", "/v1/chat/completions", key.Key, `{"model":"offered","messages":[]}`, 200), "ok") {
+		t.Error("missing chat response")
+	}
+	if !strings.Contains(call("POST", "/v1/chat/completions", key.Key, `{"model":"offered","messages":[],"stream":true}`, 200), "data: [DONE]") {
+		t.Error("incomplete SSE")
+	}
+	if !strings.Contains(call("POST", "/v1/embeddings", key.Key, `{"model":"offered","input":"test"}`, 200), "0.5") {
+		t.Error("missing embedding")
+	}
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 204)
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 404)
 	chat(404)

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -309,34 +310,72 @@ func (g *gateway) revokeSessions(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// editAccount applies one administrator change: a password reset, a new
+// password, a role or team, or the enabled flag.
 func (g *gateway) editAccount(w http.ResponseWriter, r *http.Request, id int, v input) {
-	if v.Password != "" {
-		if !validPassword(v.Password) {
+	switch {
+	case v.Reset || v.Password != "":
+		password := v.Password
+		if v.Reset {
+			if password != "" {
+				fail(w, 400, "Missing or unsupported setting")
+				return
+			}
+			password = rand.Text()
+		} else if !validPassword(password) {
 			fail(w, 400, "Check role and password length")
 			return
 		}
 		var salt [16]byte
 		rand.Read(salt[:])
-		hash := passwordHash(r.Context(), w, v.Password, salt[:])
+		hash := passwordHash(r.Context(), w, password, salt[:])
 		if hash == nil {
 			return
 		}
-		g.updateAndRevoke(w, r, id, nil, hash, salt[:])
-		return
-	}
-	if v.Enabled == nil {
+		err := g.applyAccount(r.Context(), id, accountChange{hash: hash, salt: salt[:]})
+		if err == nil && v.Reset {
+			send(w, 200, map[string]string{"password": password})
+			return
+		}
+		accountResult(w, err)
+	case v.Role != "" || v.Team != 0:
+		if (v.Role != "" && v.Role != "admin" && v.Role != "user") || v.Team < 0 || v.Enabled != nil {
+			fail(w, 400, "Missing or unsupported setting")
+			return
+		}
+		accountResult(w, g.applyAccount(r.Context(), id, accountChange{role: v.Role, team: v.Team}))
+	case v.Enabled != nil:
+		accountResult(w, g.applyAccount(r.Context(), id, accountChange{enabled: v.Enabled}))
+	default:
 		fail(w, 400, "Missing or unsupported setting")
-		return
 	}
-	g.updateAndRevoke(w, r, id, v.Enabled, nil, nil)
 }
 
-var lastAdmin = errors.New("Cannot disable the last active administrator")
+var (
+	lastAdmin     = errors.New("Cannot disable the last active administrator")
+	lastAdminRole = errors.New("Cannot remove the role of the last active administrator")
+	missingTeam   = errors.New("Team not found")
+)
+
+// accountChange is one edit of an account. Empty fields stay unchanged.
+type accountChange struct {
+	enabled    *bool
+	hash, salt []byte
+	role       string
+	team       int
+}
 
 func (g *gateway) updateAndRevoke(w http.ResponseWriter, r *http.Request, id int, enabled *bool, hash, salt []byte) {
-	ctx := r.Context()
-	err := g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
-		if enabled != nil && !*enabled {
+	accountResult(w, g.applyAccount(r.Context(), id, accountChange{enabled: enabled, hash: hash, salt: salt}))
+}
+
+// applyAccount changes the account and ends its sessions, except after a
+// plain team move. API keys follow the account to its new team (migration 009).
+func (g *gateway) applyAccount(ctx context.Context, id int, c accountChange) error {
+	disable := c.enabled != nil && !*c.enabled
+	demote := c.role == "user"
+	return g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
+		if disable || demote {
 			// Lock administrators in a stable order before counting them in a fresh snapshot.
 			if _, err := tx.Exec(ctx, "SELECT id FROM accounts WHERE role='admin' AND enabled ORDER BY id FOR UPDATE"); err != nil {
 				return err
@@ -350,24 +389,39 @@ func (g *gateway) updateAndRevoke(w http.ResponseWriter, r *http.Request, id int
 			return err
 		}
 		switch {
-		case enabled != nil:
-			if onlyAdmin && !*enabled {
-				return lastAdmin
-			}
-			_, err = tx.Exec(ctx, "UPDATE accounts SET enabled=$2 WHERE id=$1", id, *enabled)
-		case hash != nil:
-			_, err = tx.Exec(ctx, "UPDATE accounts SET password_hash=$2,salt=$3,failures=0,blocked_until=NULL WHERE id=$1", id, hash, salt)
+		case onlyAdmin && disable:
+			return lastAdmin
+		case onlyAdmin && demote:
+			return lastAdminRole
 		}
-		if err != nil {
+		switch {
+		case c.enabled != nil:
+			_, err = tx.Exec(ctx, "UPDATE accounts SET enabled=$2 WHERE id=$1", id, *c.enabled)
+		case c.hash != nil:
+			_, err = tx.Exec(ctx, "UPDATE accounts SET password_hash=$2,salt=$3,failures=0,blocked_until=NULL WHERE id=$1", id, c.hash, c.salt)
+		case c.role != "" || c.team != 0:
+			var tag pgconn.CommandTag
+			tag, err = tx.Exec(ctx, `UPDATE accounts SET role=coalesce(nullif($2,''),role),team_id=coalesce(nullif($3,0),team_id)
+ WHERE id=$1 AND ($3=0 OR EXISTS(SELECT FROM team WHERE id=$3))`, id, c.role, c.team)
+			if err == nil && tag.RowsAffected() == 0 {
+				return missingTeam
+			}
+		}
+		if err != nil || (c.role == "" && c.team != 0) {
 			return err
 		}
 		// A separate statement sees sessions committed by a login we waited for.
 		_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE account=$1", id)
 		return err
 	})
+}
+
+func accountResult(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, lastAdmin):
-		fail(w, 409, lastAdmin.Error())
+	case errors.Is(err, lastAdmin), errors.Is(err, lastAdminRole):
+		fail(w, 409, err.Error())
+	case errors.Is(err, missingTeam):
+		fail(w, 404, missingTeam.Error())
 	case errors.Is(err, pgx.ErrNoRows):
 		fail(w, 404, "Resource not found")
 	case err != nil:

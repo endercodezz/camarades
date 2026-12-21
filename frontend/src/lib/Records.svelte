@@ -1,7 +1,7 @@
 <script lang="ts">
   import { confirmAction } from "./Confirmation.svelte";
   import type { Snapshot } from "./api";
-  import { locale, t } from "./i18n.svelte";
+  import { t } from "./i18n.svelte";
   let {
     data,
     save,
@@ -9,14 +9,14 @@
     data: Snapshot;
     save: (path: string, method: string, body?: object) => Promise<boolean>;
   } = $props();
+  // Accounts are managed on the team page.
   const labels = {
-    accounts: "Accounts",
     keys: "API Keys",
     models: "Models",
     providers: "Providers",
     teams: "Teams",
   } as const;
-  let kind = $state<keyof typeof labels>("accounts"),
+  let kind = $state<keyof typeof labels>("keys"),
     filter = $state("");
   const rows = $derived(
     data[kind].filter((x) =>
@@ -59,9 +59,6 @@
             data-label={t("Name")}
           >
             {row.name}
-            {#if "role" in row}
-              <div>{row.role === "admin" ? t("Administrator") : t("User")}</div>
-            {/if}
           </td>
           <td data-label={t("Team")}>
             {"team" in row
@@ -73,18 +70,6 @@
               <span class={["status", { enabled: row.enabled }]}>
                 {row.enabled ? t("Enabled") : t("Disabled")}
               </span>
-              {#if "sessions" in row}
-                <div>2FA · {row.twoFactor ? t("Enabled") : t("Disabled")}</div>
-                <div>{t("Active sessions")} · {row.sessions}</div>
-                {#if row.blockedUntil}
-                  <div>
-                    {t("Sign-in blocked until")}
-                    <time datetime={row.blockedUntil}>
-                      {new Date(row.blockedUntil).toLocaleString(locale.code)}
-                    </time>
-                  </div>
-                {/if}
-              {/if}
             {:else}
               {row.used} / {row.daily}
             {/if}
@@ -105,28 +90,6 @@
               >
                 {action(row.enabled)}
               </button>
-              {#if "sessions" in row}
-                {#if row.blockedUntil}
-                  <button
-                    onclick={async () => {
-                      if (await confirmAction(t("Unlock sign-in") + " · " + target(row)))
-                        await save("accounts/" + row.id + "/unlock", "POST");
-                    }}
-                  >
-                    {t("Unlock sign-in")}
-                  </button>
-                {/if}
-                {#if row.sessions > 0}
-                  <button
-                    onclick={async () => {
-                      if (await confirmAction(t("Sign out everywhere") + " · " + target(row)))
-                        await save("accounts/" + row.id + "/sessions", "DELETE");
-                    }}
-                  >
-                    {t("Sign out everywhere")}
-                  </button>
-                {/if}
-              {/if}
               {#if kind === "models" || kind === "providers"}
                 <button
                   onclick={async () => {

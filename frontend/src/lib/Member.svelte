@@ -7,6 +7,7 @@
   import Quotas from "./Quotas.svelte";
   import Icon from "./Icon.svelte";
   import Offers from "./Offers.svelte";
+  import Connect from "./Connect.svelte";
   let {
     info,
     refresh,
@@ -48,6 +49,7 @@
       {/each}
     </div>
     <Quotas team={info.team} models={info.models} keys={info.keys} />
+    <Connect models={info.models.map((m) => m.name)} keys={info.keys.length} />
     <section id="chat" class="box">
       <h2>{t("Test chat")}</h2>
       <Chat key="" />

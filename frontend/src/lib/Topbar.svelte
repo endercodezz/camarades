@@ -32,6 +32,7 @@
           ["top", t("Overview")],
           ["models", t("Shared models")],
           ["keys", t("My API keys")],
+          ["connect", t("Connect a client")],
           ["chat", t("Test chat")],
           ["share", t("Share access")],
           ["security", t("Settings")],

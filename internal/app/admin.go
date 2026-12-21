@@ -21,6 +21,8 @@ type input struct {
 	Password, Role, Upstream     string
 	Daily                        *int32
 	Enabled                      *bool
+	// Reset replaces the account password with a random one and returns it.
+	Reset bool
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {

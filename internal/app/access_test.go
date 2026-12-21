@@ -111,4 +111,54 @@ func testLastAdmin(t *testing.T, db *postgres.DB) {
 	if err != nil || active != 1 || counts[204] != 1 || counts[409] != 1 {
 		t.Fatalf("concurrent disable: %v, active %d, error %v", counts, active, err)
 	}
+	var survivor int
+	if err := db.QueryRow(t.Context(), "SELECT id FROM accounts WHERE role='admin' AND enabled").Scan(&survivor); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("PATCH", fmt.Sprintf("/admin/accounts/%d", survivor), strings.NewReader(`{"role":"user"}`))
+	req.SetPathValue("kind", "accounts")
+	req.SetPathValue("id", strconv.Itoa(survivor))
+	w := httptest.NewRecorder()
+	g.update(w, req)
+	if w.Code != 409 {
+		t.Fatal("demoted the last administrator", w.Code)
+	}
+}
+
+// Administrators move members between teams with their keys, change roles
+// and reset passwords from the team page.
+func testTeamMembers(t *testing.T, db *postgres.DB, call func(string, string, string, string, int) string, login func(string, string) string, admin string) {
+	t.Helper()
+	var team, account struct {
+		ID       int
+		Password string
+	}
+	if json.Unmarshal([]byte(call("POST", "/admin/teams", admin, `{"name":"moved","daily":50}`, 201)), &team) != nil ||
+		json.Unmarshal([]byte(call("POST", "/admin/accounts", admin, `{"name":"mover"}`, 201)), &account) != nil {
+		t.Fatal("setup failed")
+	}
+	call("POST", "/admin/keys", admin, fmt.Sprintf(`{"name":"mover","account":%d,"daily":10}`, account.ID), 201)
+	path := fmt.Sprintf("/admin/accounts/%d", account.ID)
+	session := login("mover", account.Password)
+	call("PATCH", path, admin, fmt.Sprintf(`{"team":%d}`, team.ID), 204)
+	var moved bool
+	if err := db.QueryRow(t.Context(), `SELECT a.team_id=$2 AND NOT EXISTS(SELECT FROM api_keys k WHERE k.account=a.id AND k.team_id<>$2)
+ FROM accounts a WHERE a.id=$1`, account.ID, team.ID).Scan(&moved); err != nil || !moved {
+		t.Fatal("keys did not follow the account", err)
+	}
+	if !strings.Contains(call("GET", "/me", session, "", 200), `"moved"`) {
+		t.Fatal("team move ended the session or kept the old team")
+	}
+	call("PATCH", path, admin, `{"team":99999}`, 404)
+	call("PATCH", path, admin, `{"role":"owner"}`, 400)
+	call("PATCH", path, admin, `{"role":"admin","enabled":false}`, 400)
+	call("PATCH", path, admin, `{"role":"admin"}`, 204)
+	call("GET", "/me", session, "", 401)
+	call("PATCH", path, admin, `{"role":"user"}`, 204)
+	call("PATCH", path, admin, `{"reset":true,"password":"chosen-password-x"}`, 400)
+	var reset struct{ Password string }
+	if json.Unmarshal([]byte(call("PATCH", path, admin, `{"reset":true}`, 200)), &reset) != nil || len(reset.Password) < 20 {
+		t.Fatal("missing reset password")
+	}
+	call("GET", "/me", login("mover", reset.Password), "", 200)
 }

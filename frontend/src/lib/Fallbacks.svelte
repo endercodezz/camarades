@@ -12,12 +12,14 @@
     save: (path: string, method: string, body?: object) => Promise<boolean>;
   } = $props();
   type Link = { provider: number; name: string; upstream: string };
-  let list = $state<Link[]>([]);
+  const saved = $derived<Link[]>(
+    model.fallbacks.map((f) => ({ ...f, upstream: f.upstream ?? "" })),
+  );
+  // A draft lives until it is saved or cancelled. A snapshot refresh, which
+  // follows any other action in the panel, must not discard it.
+  let draft = $state<Link[]>();
+  const list = $derived(draft ?? saved);
   let pick = $state<number>();
-  // Start from the saved chain each time the snapshot changes.
-  $effect(() => {
-    list = model.fallbacks.map((f) => ({ ...f, upstream: f.upstream ?? "" }));
-  });
   const candidates = $derived(
     providers.filter(
       (p) =>
@@ -28,22 +30,27 @@
     ),
   );
   function move(i: number, by: number) {
-    const next = [...list];
+    const next = list.map((l) => ({ ...l }));
     [next[i], next[i + by]] = [next[i + by], next[i]];
-    list = next;
+    draft = next;
   }
   function add() {
     const p = providers.find((p) => p.id === pick);
-    if (p) list = [...list, { provider: p.id, name: p.name, upstream: "" }];
+    if (p) draft = [...list, { provider: p.id, name: p.name, upstream: "" }];
     pick = undefined;
   }
-  function store() {
-    save("models/" + model.id, "PATCH", {
+  function rename(i: number, upstream: string) {
+    draft = list.map((l, j) => (j === i ? { ...l, upstream } : l));
+  }
+  async function store() {
+    const done = await save("models/" + model.id, "PATCH", {
       fallbacks: list.map((l) => ({
         provider: l.provider,
         upstream: l.upstream.trim(),
       })),
     });
+    // The saved list now comes from the fresh snapshot.
+    if (done) draft = undefined;
   }
 </script>
 
@@ -66,7 +73,8 @@
         <input
           aria-label={t("Upstream ID (optional)") + " · " + link.name}
           placeholder={t("Upstream ID (optional)")}
-          bind:value={link.upstream}
+          value={link.upstream}
+          oninput={(e) => rename(i, e.currentTarget.value)}
         />
         <button
           type="button"
@@ -83,7 +91,7 @@
         <button
           type="button"
           aria-label={t("Remove") + " " + link.name}
-          onclick={() => (list = list.filter((_, j) => j !== i))}>×</button
+          onclick={() => (draft = list.filter((_, j) => j !== i))}>×</button
         >
       </li>
     {/each}
@@ -98,8 +106,39 @@
         {t("Add")}
       </button>
     {/if}
-    <button type="button" class="primary" onclick={store}>{t("Save")}</button>
+    {#if draft}
+      <button type="button" class="primary" onclick={store}>{t("Save")}</button>
+      <button type="button" onclick={() => (draft = undefined)}>
+        {t("Cancel")}
+      </button>
+      <span class="hint" role="status">{t("Unsaved changes")}</span>
+    {/if}
   </div>
+  {#if model.fallbacks.length}
+    <label class="balance">
+      <input
+        type="checkbox"
+        checked={model.balance}
+        onchange={async (e) => {
+          const field = e.currentTarget;
+          if (
+            !(await save("models/" + model.id, "PATCH", {
+              balance: field.checked,
+            }))
+          )
+            field.checked = model.balance;
+        }}
+      />
+      <span>
+        {t("Spread members over these keys")}
+        <span class="hint">
+          {t(
+            "Each personal key keeps its provider key, and the others stay its backups. Use it for keys of one service with separate limits.",
+          )}
+        </span>
+      </span>
+    </label>
+  {/if}
 </details>
 
 <style>
@@ -124,5 +163,24 @@
   }
   .row select {
     width: auto;
+  }
+  .row .hint {
+    align-self: center;
+  }
+  .balance {
+    display: flex;
+    align-items: start;
+    gap: 8px;
+    margin-top: 12px;
+    max-width: 36rem;
+  }
+  .balance input {
+    flex: none;
+    width: auto;
+    min-height: 0;
+    margin-top: 3px;
+  }
+  .balance .hint {
+    display: block;
   }
 </style>

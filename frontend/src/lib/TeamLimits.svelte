@@ -80,23 +80,11 @@
         change(scope, item.id, e.currentTarget);
       }}
     >
-      {#if scope === "model"}
-        <input
-          aria-label={t("Daily limit for") + " " + title}
-          name="daily"
-          type="number"
-          min="1"
-          max="2147483647"
-          required
-          value={item.daily}
-        />
-      {:else}
-        <LimitField
-          label={t("Daily limit for") + " " + title}
-          value={item.daily}
-          hideLabel
-        />
-      {/if}
+      <LimitField
+        label={t("Daily limit for") + " " + title}
+        value={item.daily}
+        hideLabel
+      />
       <button>{t("Save")}</button>
     </form>
     <button

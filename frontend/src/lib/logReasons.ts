@@ -9,29 +9,29 @@ const known: Record<string, { title: Text; hint: Text }> = {
   "Key daily limit reached": {
     title: ["Personal key limit reached", "Исчерпан личный лимит ключа"],
     hint: [
-      "Raise the key limit in API Keys or wait for 00:00 UTC.",
-      "Поднимите лимит ключа в «API-ключах» или дождитесь 00:00 UTC.",
+      "Raise the key limit in Team → Limits or wait for 00:00 UTC.",
+      "Поднимите лимит ключа в «Команда → Лимиты» или дождитесь 00:00 UTC.",
     ],
   },
   "Team daily limit reached": {
     title: ["Team limit reached", "Исчерпан лимит команды"],
     hint: [
-      "Raise the team limit in Settings or wait for 00:00 UTC.",
-      "Поднимите лимит команды в «Настройках» или дождитесь 00:00 UTC.",
+      "Raise the team limit in Team → Limits or wait for 00:00 UTC.",
+      "Поднимите лимит команды в «Команда → Лимиты» или дождитесь 00:00 UTC.",
     ],
   },
   "Model daily limit reached": {
     title: ["Model limit reached", "Исчерпан лимит модели"],
     hint: [
-      "Raise the model limit in Models or wait for 00:00 UTC.",
-      "Поднимите лимит модели в «Моделях» или дождитесь 00:00 UTC.",
+      "Raise the model limit in Team → Limits or wait for 00:00 UTC.",
+      "Поднимите лимит модели в «Команда → Лимиты» или дождитесь 00:00 UTC.",
     ],
   },
   "Model unavailable for this endpoint": {
     title: ["Model unavailable here", "Модель недоступна по этому адресу"],
     hint: [
-      "Check that the model is published for the key’s team and enabled. Anthropic models do not serve /v1/responses; embeddings need an OpenAI-compatible provider.",
-      "Проверьте, что модель опубликована для команды ключа и включена. Модели Anthropic не работают через /v1/responses, embeddings — только у OpenAI-совместимых провайдеров.",
+      "Check that the model is published for the key’s team, enabled and allowed for this key. Anthropic models do not serve /v1/responses; embeddings need an OpenAI-compatible provider.",
+      "Проверьте, что модель опубликована для команды ключа, включена и разрешена этому ключу. Модели Anthropic не работают через /v1/responses, embeddings — только у OpenAI-совместимых провайдеров.",
     ],
   },
   "Invalid model or JSON": {
@@ -50,6 +50,20 @@ const known: Record<string, { title: Text; hint: Text }> = {
     hint: [
       "Audio, files and structured output are not translated between APIs. Use plain text, images and tools.",
       "Аудио, файлы и response_format не переводятся между API. Используйте текст, картинки и инструменты.",
+    ],
+  },
+  "prompt is too long: context_length_exceeded": {
+    title: ["Conversation too long", "Диалог не помещается в контекст модели"],
+    hint: [
+      "Compact or restart the conversation, or pick a model with a larger context. OpenCode compacts it itself.",
+      "Сократите или начните диалог заново либо выберите модель с большим контекстом. OpenCode сжимает диалог сам.",
+    ],
+  },
+  "Too many concurrent requests for this key": {
+    title: ["Too many parallel requests", "Слишком много одновременных запросов"],
+    hint: [
+      "One key serves eight requests at a time. Wait for the running ones or use another key.",
+      "Один ключ обслуживает восемь запросов сразу. Дождитесь завершения или используйте другой ключ.",
     ],
   },
   "Cannot read request (8 MiB maximum)": {
@@ -86,22 +100,22 @@ const known: Record<string, { title: Text; hint: Text }> = {
       "Не удалось расшифровать ключ провайдера",
     ],
     hint: [
-      "MASTER_KEY changed after the provider was added. Add the provider again.",
-      "MASTER_KEY изменился после добавления провайдера. Добавьте провайдера заново.",
+      "MASTER_KEY changed after the provider was added. Use “Replace key” in Providers and models.",
+      "MASTER_KEY изменился после добавления провайдера. Нажмите «Заменить ключ» в «Провайдерах и моделях».",
     ],
   },
   "All ChatGPT accounts are paused": {
     title: ["All ChatGPT accounts paused", "Все аккаунты ChatGPT на паузе"],
     hint: [
-      "Every account reached its limit. Wait for the reset shown in Providers or connect another account.",
-      "Все аккаунты исчерпали лимит. Дождитесь сброса, указанного в «Провайдерах», или подключите ещё один аккаунт.",
+      "Every account reached its limit. Wait for the reset shown in Providers and models or connect another account.",
+      "Все аккаунты исчерпали лимит. Дождитесь сброса, указанного в «Провайдерах и моделях», или подключите ещё один аккаунт.",
     ],
   },
   "No ChatGPT account available": {
     title: ["No ChatGPT account", "Нет аккаунта ChatGPT"],
     hint: [
-      "Connect a ChatGPT account or enable a disabled one in Providers.",
-      "Подключите аккаунт ChatGPT или включите отключённый в «Провайдерах».",
+      "Connect a ChatGPT account or enable a disabled one in Providers and models.",
+      "Подключите аккаунт ChatGPT или включите отключённый в «Провайдерах и моделях».",
     ],
   },
   "All Gemini accounts are paused": {
@@ -114,22 +128,22 @@ const known: Record<string, { title: Text; hint: Text }> = {
   "All provider keys are paused": {
     title: ["All provider keys paused", "Все ключи провайдера на паузе"],
     hint: [
-      "Every key of this model reached a limit. Wait for the reset shown in Providers or add a backup key to the model.",
-      "Все ключи этой модели упёрлись в лимит. Дождитесь сброса, указанного в «Провайдерах», или добавьте модели резервный ключ.",
+      "Every key of this model reached a limit. Wait for the reset shown in Providers and models or add a backup key to the model.",
+      "Все ключи этой модели упёрлись в лимит. Дождитесь сброса, указанного в «Провайдерах и моделях», или добавьте модели резервный ключ.",
     ],
   },
   "All OpenCode accounts are paused": {
     title: ["All OpenCode accounts paused", "Все аккаунты OpenCode на паузе"],
     hint: [
-      "Every OpenCode account of this plan reached a limit. Wait for the reset shown in Providers or connect another account.",
-      "Все аккаунты OpenCode этого тарифа упёрлись в лимит. Дождитесь сброса, указанного в «Провайдерах», или подключите ещё один аккаунт.",
+      "Every OpenCode account of this plan reached a limit. Wait for the reset shown in Providers and models or connect another account.",
+      "Все аккаунты OpenCode этого тарифа упёрлись в лимит. Дождитесь сброса, указанного в «Провайдерах и моделях», или подключите ещё один аккаунт.",
     ],
   },
   "No OpenCode account available": {
     title: ["No OpenCode account", "Нет аккаунта OpenCode"],
     hint: [
-      "Enable an OpenCode provider of this plan in Providers.",
-      "Включите провайдера OpenCode этого тарифа в «Провайдерах».",
+      "Enable an OpenCode provider of this plan in Providers and models.",
+      "Включите провайдера OpenCode этого тарифа в «Провайдерах и моделях».",
     ],
   },
   "No Gemini account available": {
@@ -168,8 +182,8 @@ const providerHints: Record<number, Text> = {
     "Проверьте ID модели у провайдера и параметры запроса.",
   ],
   401: [
-    "The provider key is wrong or revoked.",
-    "Ключ провайдера неверен или отозван.",
+    "The provider key is wrong or revoked. Use “Replace key” in Providers and models.",
+    "Ключ провайдера неверен или отозван. Нажмите «Заменить ключ» в «Провайдерах и моделях».",
   ],
   402: ["The provider balance is empty.", "Закончился баланс у провайдера."],
   403: [
@@ -177,8 +191,8 @@ const providerHints: Record<number, Text> = {
     "У ключа провайдера нет доступа к этой модели.",
   ],
   404: [
-    "The provider does not know this model. Check the upstream ID in Models.",
-    "Провайдер не знает такую модель. Проверьте «ID у провайдера» в «Моделях».",
+    "The provider does not know this model. Check the upstream ID of the model.",
+    "Провайдер не знает такую модель. Проверьте «ID у провайдера» у модели.",
   ],
   413: [
     "The request is too large for the model.",
@@ -201,10 +215,10 @@ export function explain(e: Entry): Reason | undefined {
     const k = known[part];
     const provider = /^Provider HTTP (\d+)\s*(.*)$/.exec(part);
     const chatgpt =
-      /^(ChatGPT|OpenCode|Provider key) (.+): (limit reached, switched|sign-in failed, skipped|key unavailable, skipped|HTTP (\d+), skipped)$/.exec(
+      /^(ChatGPT|Gemini|OpenCode|Provider key) (.+): (limit reached, switched|sign-in failed, skipped|key unavailable, skipped|no connection, switched|request not supported, skipped|HTTP (\d+), skipped)$/.exec(
         part,
       );
-    const via = /^via (ChatGPT|OpenCode|provider key) (.+)$/.exec(part);
+    const via = /^via (ChatGPT|Gemini|OpenCode|provider key) (.+)$/.exec(part);
     if (k && (!reason || part.endsWith("limit reached"))) {
       reason = { title: pick(k.title), hint: pick(k.hint), notes };
     } else if (provider) {
@@ -237,7 +251,14 @@ export function explain(e: Entry): Reason | undefined {
           ? pick(["limit reached, switched", "лимит исчерпан, переключено"])
           : chatgpt[3].startsWith("key")
             ? pick(["key unavailable, skipped", "ключ недоступен, пропущен"])
-            : pick(["sign-in failed, skipped", "вход не удался, пропущен"]);
+            : chatgpt[3].startsWith("no")
+              ? pick(["no connection, switched", "нет связи, переключено"])
+              : chatgpt[3].startsWith("request")
+                ? pick([
+                    "request not supported, skipped",
+                    "запрос не поддерживается, пропущен",
+                  ])
+                : pick(["sign-in failed, skipped", "вход не удался, пропущен"]);
       notes.push(`${chatgpt[1]} ${chatgpt[2]}: ${what}`);
     } else if (via) {
       notes.push(

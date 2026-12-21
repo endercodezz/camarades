@@ -5,6 +5,7 @@
   import ChatGPT from "./ChatGPT.svelte";
   import Gemini from "./Gemini.svelte";
   import ProviderFields from "./ProviderFields.svelte";
+  import ReplaceKey from "./ReplaceKey.svelte";
 
   let {
     info,
@@ -20,7 +21,8 @@
     protocol = $state("openai"),
     base = $state(""),
     secret = $state(""),
-    modelIDs = $state("");
+    modelIDs = $state(""),
+    replacing = $state<number>();
 
   function pick(id: string) {
     const ids = modelIDs.split(/[\s,]+/).filter(Boolean);
@@ -51,12 +53,14 @@
       keyConsent = false;
     }
   }
-  const label = (status: OfferStatus) =>
-    status === "pending"
-      ? t("Awaiting approval")
-      : status === "rejected"
-        ? t("Rejected")
-        : t("Approved");
+  const label = (status: OfferStatus, moved: boolean) =>
+    moved
+      ? t("Not used: you moved to another team")
+      : status === "pending"
+        ? t("Awaiting approval")
+        : status === "rejected"
+          ? t("Rejected")
+          : t("Approved");
   async function withdraw(
     kind: "providers" | "chatgpt" | "gemini",
     id: number,
@@ -132,9 +136,23 @@
                 {p.protocol} · <code>{p.base}</code><br /><small class="detail">
                   {p.models.join(", ")}
                 </small>
+                {#if replacing === p.id}
+                  <ReplaceKey
+                    name={p.name}
+                    path={"/me/providers/" + p.id}
+                    {save}
+                    close={() => (replacing = undefined)}
+                  />
+                {/if}
               </td>
-              <td>{label(p.status)}</td>
+              <td>{label(p.status, p.moved)}</td>
               <td>
+                <button
+                  onclick={() =>
+                    (replacing = replacing === p.id ? undefined : p.id)}
+                >
+                  {t("Replace key")}
+                </button>
                 <button onclick={() => withdraw("providers", p.id, p.name)}>
                   {t("Withdraw")}
                 </button>
@@ -145,7 +163,7 @@
             <tr>
               <td>{g.name}</td>
               <td>Gemini · {g.project}</td>
-              <td>{label(g.status)}</td>
+              <td>{label(g.status, g.moved)}</td>
               <td>
                 <button onclick={() => withdraw("gemini", g.id, g.name)}>
                   {t("Withdraw")}
@@ -157,7 +175,7 @@
             <tr>
               <td>{c.name}</td>
               <td>ChatGPT</td>
-              <td>{label(c.status)}</td>
+              <td>{label(c.status, c.moved)}</td>
               <td>
                 <button onclick={() => withdraw("chatgpt", c.id, c.name)}>
                   {t("Withdraw")}

@@ -6,6 +6,7 @@
   import Quotas from "./Quotas.svelte";
   import Logs from "./Logs.svelte";
   import Icon from "./Icon.svelte";
+  import { formatDateTime } from "./format";
   let {
     data,
     navigate,
@@ -59,6 +60,29 @@
       data.gemini.filter((c) => c.status === "pending").length +
       data.chatgpt.filter((c) => c.status === "pending").length,
   );
+  // What needs the administrator's attention now, most serious first.
+  const problems = $derived.by(() => {
+    const list: { name: string; text: string; page: number }[] = [];
+    const add = (name: string, text: string, page = PROVIDERS) =>
+      list.push({ name, text, page });
+    const accounts = [...data.providers, ...data.chatgpt, ...data.gemini].filter(
+      (p) => p.enabled && p.status === "approved",
+    );
+    for (const p of accounts)
+      if ("fault" in p && p.fault)
+        add(p.name, t("the provider refused the key") + " · HTTP " + p.fault);
+    for (const m of data.models)
+      if (m.enabled && !m.available)
+        add(m.name, t("the model has no working provider"));
+    for (const k of data.keys)
+      if (k.enabled && k.models?.length === 0)
+        add(k.name, t("the key has no models"), TEAM);
+    for (const p of accounts)
+      if (p.moved) add(p.name, t("the owner moved to another team"));
+      else if (p.paused && !("fault" in p && p.fault))
+        add(p.name, t("paused until") + " " + formatDateTime(p.paused));
+    return list;
+  });
   const counters = $derived([
     {
       label: t("Enabled providers"),
@@ -113,6 +137,24 @@
           {t("Providers and models")}<Icon name="chevron" size={16} />
         </button>
       </div>
+    {/if}
+    {#if problems.length}
+      <section class="box problems" aria-labelledby="problems">
+        <div class="box-title">
+          <b id="problems">{t("Needs attention")}</b>
+          <span class="badge">{problems.length}</span>
+        </div>
+        <ul>
+          {#each problems.slice(0, 6) as p}
+            <li>
+              <span><b>{p.name}</b>: {p.text}</span>
+              <button onclick={() => navigate(p.page)}>
+                {t("Open")}<Icon name="chevron" size={16} />
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
     {/if}
     {#if data.release.update}
       <div class="setup row" role="status">
@@ -214,6 +256,25 @@
 </div>
 
 <style>
+  .problems {
+    margin-bottom: 16px;
+  }
+  .problems ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .problems li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 16px;
+    overflow-wrap: anywhere;
+  }
+  .problems li + li {
+    border-top: var(--border);
+  }
   .checklist ol {
     list-style: none;
     margin: 0;

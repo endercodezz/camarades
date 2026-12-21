@@ -17,6 +17,13 @@ import (
 	"time"
 )
 
+func TestTOTPURI(t *testing.T) {
+	got := totpURI("И +/:?#", "TEST")
+	if got != "otpauth://totp/Camarades:%D0%98%20%2B%2F%3A%3F%23?secret=TEST&issuer=Camarades&algorithm=SHA1&digits=6&period=30" {
+		t.Fatal("incorrect label escaping or TOTP settings")
+	}
+}
+
 func TestAdminBoundary(t *testing.T) {
 	h := New(nil, Options{Master: "master"})
 	for _, path := range []string{"/admin/state", "/admin/keys", "/", "/v1/models"} {
@@ -331,9 +338,15 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("GET", "/v1/models", unrelated, "", 401)
 	call("POST", "/auth/totp/setup", k.Key, "", 401)
 	second := login("dev3", passwords["dev3"])
-	var setup struct{ Secret string }
+	var setup struct {
+		Secret, URI  string
+		PendingUntil time.Time
+	}
 	if json.Unmarshal([]byte(call("POST", "/auth/totp/setup", unrelated, "", 200)), &setup) != nil || setup.Secret == "" {
 		t.Fatal("setup failed")
+	}
+	if setup.URI != totpURI("dev3", setup.Secret) || time.Until(setup.PendingUntil) < 9*time.Minute || time.Until(setup.PendingUntil) > 10*time.Minute+time.Second {
+		t.Fatal("incorrect provisioning URI or deadline")
 	}
 	body := func(code string) string { return fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["dev3"], code) }
 	call("POST", "/auth/totp/enable", second, body("invalid"), 409)
@@ -433,9 +446,12 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		t.Error("missing 2FA requirement message")
 	}
 	call("GET", "/admin/state", login("dev2", "new-test-password"), "", 401)
-	var factor struct{ Secret string }
+	var factor struct{ Secret, URI string }
 	if json.Unmarshal([]byte(call("POST", "/auth/totp/setup", guarded, "", 200)), &factor) != nil || factor.Secret == "" {
 		t.Fatal("setup failed")
+	}
+	if factor.URI != totpURI("guarded", factor.Secret) {
+		t.Fatal("wrong administrator setup label")
 	}
 	enable, err := totp.GenerateCode(factor.Secret, time.Now())
 	if err != nil {

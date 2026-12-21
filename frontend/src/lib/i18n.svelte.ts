@@ -195,8 +195,13 @@ const ru = {
   "Save these single-use backup codes now. They appear once.":
     "Сохраните одноразовые резервные коды. Повторно увидеть их нельзя.",
   "Set up authenticator": "Подключить приложение",
-  "Enter this key in your authenticator within 10 minutes (TOTP, SHA-1, 6 digits, 30 seconds).":
-    "Введите этот ключ в приложение в течение 10 минут (TOTP, SHA-1, 6 цифр, 30 секунд).",
+  "Scan the QR code in your authenticator and confirm within 10 minutes.":
+    "Отсканируйте QR-код в приложении и подтвердите настройку в течение 10 минут.",
+  "Authenticator QR code": "QR-код для приложения-аутентификатора",
+  "Or enter this key manually (TOTP, SHA-1, 6 digits, 30 seconds).":
+    "Или введите ключ вручную (TOTP, SHA-1, 6 цифр, 30 секунд).",
+  "Copy key": "Скопировать",
+  "Setup expired. Start again.": "Время истекло. Начните настройку заново.",
   "Other sessions will be signed out. Use a fresh code.":
     "Остальные сеансы завершатся. Используйте новый код.",
   "Authenticator or backup code": "Код из приложения или резервный код",

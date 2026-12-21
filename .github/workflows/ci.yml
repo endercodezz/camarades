@@ -35,9 +35,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read tool versions from the Dockerfile
+        id: tools
+        run: sh ops/versions.sh >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.tools.outputs.go }}
       - name: Check formatting and dependencies
         run: |
           files="$(gofmt -l cmd internal)"
@@ -65,9 +68,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read tool versions from the Dockerfile
+        id: tools
+        working-directory: .
+        run: sh ops/versions.sh >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: ${{ steps.tools.outputs.node }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -157,13 +164,19 @@ jobs:
           if grep -qi '^server:' .tmp/headers.txt; then echo '::error::Server header exposed'; exit 1; fi
           curl -sk https://localhost/ | grep -q Camarades
           test "$(curl -sk -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer x' https://localhost/admin/state)" = 401
-      - name: Update keeps data and does not recreate the administrator
+      - name: Update keeps data, local changes and the administrator
         run: |
+          printf '\n# local edit\n' | sudo tee -a "$CAMARADES_DIR/Caddyfile" >/dev/null
+          printf 'services:\n  gateway:\n    environment:\n      LOCAL_OVERRIDE: "kept"\n' | sudo tee "$CAMARADES_DIR/compose.override.yaml" >/dev/null
           sudo --preserve-env=CAMARADES_DIR env CAMARADES_BUNDLE=.tmp/dist/camarades-deploy.tar.gz \
             CAMARADES_IMAGE=camarades-ci CAMARADES_VERSION=test \
             sh .tmp/dist/install.sh update | tee .tmp/update.log
           if grep -q "Administrator login" .tmp/update.log; then echo "::error::Update recreated the administrator"; exit 1; fi
+          grep -q 'WARNING: Caddyfile was edited' .tmp/update.log
+          if grep -q 'WARNING: compose.yaml' .tmp/update.log; then echo "::error::Untouched file reported as edited"; exit 1; fi
           cd "$CAMARADES_DIR"
+          sudo sh -c 'tail -n 1 modified-*/Caddyfile' | grep -qx '# local edit'
+          sudo docker compose exec -T gateway printenv LOCAL_OVERRIDE | grep -qx kept
           report="$(sudo docker compose exec -T gateway camarades doctor 2>&1 || true)"
           grep -q "Add or enable an API provider." <<< "$report"
           sudo docker compose exec -T db psql -U postgres -d camarades -tAc "SELECT count(*) FROM accounts WHERE role='admin'" | grep -qx 1

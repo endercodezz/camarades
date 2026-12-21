@@ -1,4 +1,10 @@
 version: 2
+# The base images of the Dockerfile and the Compose files change together:
+# ops/versions.sh fails CI when their Go versions differ.
+multi-ecosystem-groups:
+  images:
+    schedule:
+      interval: weekly
 updates:
   - package-ecosystem: gomod
     directory: /
@@ -8,11 +14,15 @@ updates:
     directories: ["/frontend", "/cli"]
     schedule:
       interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
   - package-ecosystem: docker
     directory: /
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: images
   - package-ecosystem: docker-compose
-    directory: /
-    schedule:
-      interval: weekly
+    directories: ["/", "/deploy"]
+    patterns: ["*"]
+    multi-ecosystem-group: images

@@ -257,14 +257,12 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("PATCH", "/admin/models/1", root, `{"daily":5}`, 204)
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"demo"}`, 429)
 	for i := 2; i <= 4; i++ {
+		// root already used the one-time bootstrap, so dev4 is an ordinary administrator.
+		role := "user"
 		if i == 4 {
-			passwords["dev4"], err = LocalAdmin(t.Context(), db, "dev4", false)
-			if err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			addAccount(fmt.Sprintf("dev%d", i), "user")
+			role = "admin"
 		}
+		addAccount(fmt.Sprintf("dev%d", i), role)
 		var other struct{ Key string }
 		if json.Unmarshal([]byte(create("keys", fmt.Sprintf(`{"name":"dev%d","account":%d,"daily":30}`, i, i))), &other) != nil || other.Key == "" || other.Key == k.Key {
 			t.Fatal("personal API key missing")

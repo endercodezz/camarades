@@ -226,6 +226,16 @@ const ru = {
   "Publish a model on the ChatGPT Codex provider to use these accounts with team API keys. Accounts are used from top to bottom. When one reaches its limit, requests move to the next.":
     "Чтобы использовать эти аккаунты с API-ключами команды, опубликуйте модель у провайдера ChatGPT Codex. Аккаунты работают сверху вниз. Когда лимит одного исчерпан, запросы идут через следующий.",
   "Paused until": "Пауза до",
+  "Backup keys": "Резервные ключи",
+  Add: "Добавить",
+  "When a key reaches its limit, the request moves to the next one in this order. The model name stays the same.":
+    "Когда ключ упирается в лимит, запрос переходит к следующему в этом порядке. Имя модели не меняется.",
+  main: "основной",
+  "Move up": "Выше",
+  "Move down": "Ниже",
+  "Add backup key": "Добавить резервный ключ",
+  "Check backup providers": "Проверьте резервные ключи",
+  "All provider keys are paused": "Все ключи провайдера на паузе до сброса лимитов",
   "Each OpenCode key is one account. Add several to switch on a limit.":
     "Каждый ключ OpenCode — отдельный аккаунт. Добавьте несколько, чтобы переключаться при исчерпании лимита.",
   "OpenCode Go is meant for coding agents and its traffic is monitored. Sharing a subscription or sending other kinds of requests may get the account limited or blocked. You connect it at your own risk.":

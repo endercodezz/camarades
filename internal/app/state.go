@@ -17,7 +17,8 @@ const snapshot = `SELECT json_build_object(
    FROM accounts LEFT JOIN (SELECT account,count(*) AS total FROM sessions WHERE expires>now() GROUP BY account) active
    ON active.account=accounts.id ORDER BY name),
  'providers', ARRAY(SELECT json_build_object('id',id,'name',name,'base',base,'protocol',protocol,'enabled',enabled,'status',status,'owner',(SELECT name FROM accounts WHERE id=providers.owner),'consented',consented,'paused',CASE WHEN blocked_until>now() THEN blocked_until END) FROM providers ORDER BY status='pending' DESC, id DESC),
- 'models', ARRAY(SELECT json_build_object('id',m.id,'name',m.name,'provider',p.name,'team',m.team_id,'upstream',m.upstream,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,'enabled',m.enabled,'available',m.enabled AND EXISTS(SELECT 1 FROM live_providers l WHERE l.id=p.id)) FROM models m JOIN providers p ON m.provider=p.id ORDER BY m.name),
+ 'models', ARRAY(SELECT json_build_object('id',m.id,'name',m.name,'provider',p.name,'providerId',m.provider,'team',m.team_id,'upstream',m.upstream,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,'enabled',m.enabled,'available',m.enabled AND EXISTS(SELECT 1 FROM model_routes r JOIN live_providers l ON l.id=r.provider WHERE r.model=m.id),
+ 'fallbacks',ARRAY(SELECT json_build_object('provider',f.provider,'name',fp.name,'upstream',f.upstream) FROM model_fallbacks f JOIN providers fp ON fp.id=f.provider WHERE f.model=m.id ORDER BY f.position)) FROM models m JOIN providers p ON m.provider=p.id ORDER BY m.name),
  'keys', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'enabled',enabled,'team',team_id,'account',account) FROM api_keys ORDER BY id DESC),
  'usage', ARRAY(SELECT json_build_object('date',d::date,'count',count(r.id),'errors',count(*) FILTER(WHERE status>=400)) FROM generate_series(current_date-6,current_date,interval '1 day') d LEFT JOIN requests r ON started>=d AND started<d+interval '1 day' GROUP BY d ORDER BY d),
  'logs', ARRAY(SELECT json_build_object('id',r.id::text,'started',started,'name',k.name,'member',k.id,'model',model,'endpoint',endpoint,'status',status,'ms',ms,'detail',detail,'charged',charged) FROM requests r JOIN api_keys k ON k.id=r.member ORDER BY r.id DESC LIMIT 100)
@@ -53,7 +54,7 @@ func (g *gateway) models(w http.ResponseWriter, r *http.Request) {
 	err := g.db.QueryRow(r.Context(), `SELECT json_build_object('object','list','data',ARRAY(
  SELECT json_build_object('id',m.name,'object','model','created',0,'owned_by','camarades',
  'endpoint',CASE p.protocol WHEN 'codex' THEN 'responses' WHEN 'anthropic' THEN 'messages' ELSE 'chat/completions' END)
- FROM models m JOIN live_providers p ON p.id=m.provider WHERE m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$1) ORDER BY m.name))`, id).Scan(&data)
+ FROM models m JOIN providers p ON p.id=m.provider WHERE m.enabled AND EXISTS(SELECT 1 FROM model_routes r JOIN live_providers l ON l.id=r.provider WHERE r.model=m.id) AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$1) ORDER BY m.name))`, id).Scan(&data)
 	if err != nil {
 		dbError(w, err)
 		return
@@ -71,7 +72,7 @@ func (g *gateway) me(w http.ResponseWriter, r *http.Request) {
  FROM api_keys k WHERE k.account=a.id AND k.enabled ORDER BY k.id),
  'models',ARRAY(SELECT json_build_object('name',m.name,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,
  'remaining',greatest(0,m.daily-CASE WHEN m.day=current_date THEN m.used ELSE 0 END))
- FROM models m JOIN live_providers p ON p.id=m.provider WHERE m.team_id=t.id AND m.enabled ORDER BY m.name),
+ FROM models m WHERE m.team_id=t.id AND m.enabled AND EXISTS(SELECT 1 FROM model_routes r JOIN live_providers l ON l.id=r.provider WHERE r.model=m.id) ORDER BY m.name),
  'offers',json_build_object(
   'gemini',ARRAY(SELECT json_build_object('id',g.id,'name',g.name,'project',g.project,'status',g.status,'enabled',g.enabled)
    FROM gemini_accounts g WHERE g.owner=a.id ORDER BY g.id),

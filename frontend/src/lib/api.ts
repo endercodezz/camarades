@@ -14,7 +14,10 @@ export type Model = Item &
     team: number;
     upstream: string;
     provider: string;
+    providerId: number;
     available: boolean;
+    // Backup provider keys, tried in this order after the main one.
+    fallbacks: { provider: number; name: string; upstream: string | null }[];
   };
 // A null daily limit means the team or API key is unlimited.
 export type Quota = { used: number; daily: number | null };

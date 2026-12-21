@@ -4,6 +4,7 @@
   import { locale, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import QuotaRow from "./QuotaRow.svelte";
+  import TeamLimits from "./TeamLimits.svelte";
   import LimitField from "./LimitField.svelte";
   import { addedRows } from "./motion";
   // Everything an administrator does with people: teams, members, their roles,
@@ -17,6 +18,7 @@
     save: (path: string, method: string, body?: object) => Promise<boolean>;
   } = $props();
   let selected = $state(1),
+    limits = $state(false),
     query = $state(""),
     issuing = $state<number>(),
     keyName = $state(""),
@@ -63,12 +65,26 @@
 
 <div class="team-switch inline">
   <label>
-    {t("Team")}<select bind:value={selected} onchange={() => (query = "")}>
+    {t("Team")}<select
+      bind:value={selected}
+      onchange={() => {
+        query = "";
+        issuing = undefined;
+      }}
+    >
       {#each data.teams as g (g.id)}<option value={g.id}>
           {g.name} · {data.accounts.filter((a) => a.team === g.id).length}
         </option>{/each}
     </select>
   </label>
+  <div class="views">
+    <button aria-pressed={!limits} onclick={() => (limits = false)}>
+      <Icon name="team" size={16} />{t("Members")}
+    </button>
+    <button aria-pressed={limits} onclick={() => (limits = true)}>
+      <Icon name="usage" size={16} />{t("Limits")}
+    </button>
+  </div>
   <details class="new-team">
     <summary>{t("New team")}</summary>
     <form
@@ -89,7 +105,11 @@
   </details>
 </div>
 
-{#if team}
+{#if team && limits}
+  {#key team.id}
+    <TeamLimits {team} {data} {save} />
+  {/key}
+{:else if team}
   <section class="box quotas">
     <div class="box-title">
       <Icon name="team" size={16} /><b>{team.name}</b>
@@ -101,24 +121,6 @@
       daily={team.daily}
       icon="usage"
     />
-    {#key team.id}
-      <form
-        class="row-form limit"
-        onsubmit={(e) => {
-          e.preventDefault();
-          save("team/" + team.id, "PATCH", limitFrom(e.currentTarget));
-        }}
-      >
-        <LimitField
-          value={team.daily}
-          label={t("Team limit per day")}
-          hint={t(
-            "Shared by every member and key of the team. Resets at 00:00 UTC.",
-          )}
-        />
-        <button>{t("Save")}</button>
-      </form>
-    {/key}
   </section>
 
   <h2>{t("Members")}</h2>
@@ -196,7 +198,10 @@
             class="row-form limit"
             onsubmit={(e) => {
               e.preventDefault();
-              save("keys/" + k.id, "PATCH", limitFrom(e.currentTarget));
+              save("keys/" + k.id, "PATCH", {
+                team: team.id,
+                ...limitFrom(e.currentTarget),
+              });
             }}
           >
             <LimitField
@@ -216,7 +221,7 @@
                     "?",
                   "keys/" + k.id,
                   "PATCH",
-                  { enabled: !k.enabled },
+                  { team: team.id, enabled: !k.enabled },
                 )}
             >
               {k.enabled ? t("Disable") : t("Enable")}
@@ -237,6 +242,7 @@
               await save("keys", "POST", {
                 name: keyName,
                 account: a.id,
+                team: team.id,
                 ...limitFrom(e.currentTarget),
               })
             )
@@ -250,7 +256,10 @@
               bind:value={keyName}
             />
           </label>
-          <LimitField value={100} label={t("Requests per day")} />
+          <LimitField
+            value={team.defaultKeyDaily}
+            label={t("Requests per day")}
+          />
           <button class="primary">{t("Issue key")}</button>
           <button type="button" onclick={() => (issuing = undefined)}>
             {t("Cancel")}
@@ -372,11 +381,37 @@
 
 <style>
   .team-switch {
+    flex-direction: row;
+    gap: 12px;
     align-items: end;
+  }
+  .team-switch > label {
+    flex: 1 1 11rem;
+  }
+  .views {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .views [aria-pressed="true"] {
+    background: var(--selected);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .new-team {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .new-team[open] {
+    flex-basis: 100%;
   }
   .new-team summary {
     cursor: pointer;
-    padding-block: 8px;
+    padding: 5px 10px;
+    border-radius: var(--radius);
+    background: var(--rail);
+    border: var(--border);
   }
   .member {
     margin-top: 12px;
@@ -412,13 +447,11 @@
   .row-form label {
     flex: 1 1 152px;
   }
-  .quotas > .row-form,
   .issue,
   .note,
   .actions {
     padding: 12px 16px;
   }
-  .quotas > .row-form,
   .issue,
   .actions {
     border-top: var(--border);

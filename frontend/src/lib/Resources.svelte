@@ -139,6 +139,7 @@
                   onsubmit={(e) => {
                     e.preventDefault();
                     save(kind + "/" + item.id, "PATCH", {
+                      team: item.team,
                       daily: Number(new FormData(e.currentTarget).get("daily")),
                     });
                   }}

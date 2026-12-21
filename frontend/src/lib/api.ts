@@ -99,7 +99,7 @@ export type Snapshot = {
       secondary: LimitWindow | null;
     } | null;
   }[];
-  teams: (Group & { id: number })[];
+  teams: (Group & { id: number; defaultKeyDaily: number | null })[];
   accounts: (Item & {
     team: number;
     role: string;

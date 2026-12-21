@@ -1,30 +1,25 @@
 <script lang="ts">
   import { t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  import Meter from "./Meter.svelte";
   import Profile from "./Profile.svelte";
-
-  const quotas = [
-    { label: "Team", icon: "team", left: 20 },
-    { label: "Model", icon: "proxy", left: 8 },
-    { label: "API key", icon: "key", left: 50 },
-  ] as const;
-  const available = Math.min(...quotas.map((q) => q.left));
+  import Connect from "./Connect.svelte";
+  // The public page answers in order: what Camarades is, how to get access,
+  // how to connect a client and where to sign in.
   const steps = [
     [
-      "provider",
-      "Connect a provider",
-      "The administrator adds the provider’s API address and key to Camarades.",
+      "team",
+      "Ask for an account",
+      "Your team administrator creates it and gives you a one-time password.",
     ],
     [
-      "proxy",
-      "Share a model",
-      "The administrator chooses a model for the team and sets daily request limits.",
+      "login",
+      "Sign in",
+      "Sign in to the dashboard and change the password in Settings.",
     ],
     [
       "key",
-      "Send a request",
-      "Use the gateway address and your personal key in your usual API client.",
+      "Get a personal API key",
+      "The administrator issues it. The key is shown once, so save it right away.",
     ],
   ] as const;
 </script>
@@ -36,9 +31,11 @@
       <Icon name="login" size={16} />{t("Sign in to the dashboard")}
     </a>
     <div class="profile-links">
-      <a href="#how"><Icon name="logs" size={16} />{t("How it works")}</a>
       <a href="#access">
         <Icon name="team" size={16} />{t("How do I get access?")}
+      </a>
+      <a href="#connect">
+        <Icon name="key" size={16} />{t("Connect a client")}
       </a>
     </div>
   </Profile>
@@ -53,7 +50,7 @@
         </p>
         <p>
           {t(
-            "Use the gateway address and your personal key in your usual API client.",
+            "A request passes only while the team, the model and the key all have requests left. Limits reset at 00:00 UTC.",
           )}
           {t(
             "These limits apply inside Camarades. Providers may have separate limits.",
@@ -61,45 +58,8 @@
         </p>
       </div>
     </section>
-    <div class="stats">
-      {#each [["1", t("gateway for the team")], ["2", t("roles")], ["3", t("daily limits")], ["00:00", t("daily reset · UTC")]] as [number, label]}
-        <div><b>{number}</b><span>{label}</span></div>
-      {/each}
-    </div>
-    <section id="limits">
-      <h2>{t("Limits")}</h2>
-      <div class="box featured">
-        <div class="box-title">
-          <Icon name="usage" size={16} />
-          <h3>{t("Requests left today")}</h3>
-          <span class="badge">{t("Demo")}</span>
-        </div>
-        <div class="example">
-          <div class="scales">
-            {#each quotas as q}
-              <div>
-                <div class="row">
-                  <Icon name={q.icon} size={16} />{t(q.label)}<b>{q.left}</b>
-                </div>
-                <Meter label={t(q.label)} value={q.left} max={60} />
-              </div>
-            {/each}
-          </div>
-          <div class="result">
-            <Icon name="bolt" size={20} />
-            <strong>
-              {t("Up to {count} requests to this model right now").replace(
-                "{count}",
-                String(available),
-              )}
-            </strong>
-            <small>{t("The smallest remaining limit applies.")}</small>
-          </div>
-        </div>
-      </div>
-    </section>
-    <section id="how">
-      <h2>{t("How it works")}</h2>
+    <section id="access">
+      <h2>{t("How do I get access?")}</h2>
       <ol class="box steps">
         {#each steps as [icon, title, description]}
           <li>
@@ -112,14 +72,33 @@
         {/each}
       </ol>
     </section>
-    <footer id="access">
-      <h2>{t("How do I get access?")}</h2>
-      <p>
-        {t(
-          "Ask your team administrator for an account and a personal API key.",
-        )}
-      </p>
-      <a href="#login" class="button">{t("Sign in")}</a>
+    <Connect />
+    <footer>
+      <p>{t("Already have an account?")}</p>
+      <a href="#login" class="button primary">
+        <Icon name="login" size={16} />{t("Sign in")}
+      </a>
     </footer>
   </div>
 </main>
+
+<style>
+  #access,
+  .content > :global(#connect),
+  footer {
+    margin-top: 40px;
+  }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-top: var(--border);
+    padding-top: 24px;
+  }
+  footer p {
+    margin: 0;
+    color: var(--muted);
+  }
+</style>

@@ -1,68 +1,61 @@
 const ru = {
+  "Ask for an account": "Попросите аккаунт",
+  "Your team administrator creates it and gives you a one-time password.":
+    "Администратор команды создаст его и выдаст одноразовый пароль.",
+  "Sign in to the dashboard and change the password in Settings.":
+    "Войдите в панель и смените пароль в настройках.",
+  "Get a personal API key": "Получите личный API-ключ",
+  "The administrator issues it. The key is shown once, so save it right away.":
+    "Его выпускает администратор. Ключ показывается один раз — сохраните его сразу.",
+  "Already have an account?": "Уже есть аккаунт?",
+  "Point your client to this address and use your personal key.":
+    "Укажите этот адрес в клиенте и используйте свой личный ключ.",
   "A model is the name the team uses in requests. It points to a provider and has its own daily limit.":
     "Модель — это имя, по которому команда обращается в запросах. Она указывает на провайдера и имеет свой суточный лимит.",
   "A request passes only while the team, the model and the key all have requests left. Limits reset at 00:00 UTC.":
     "Запрос проходит, только пока остаток есть и у команды, и у модели, и у ключа. Лимиты сбрасываются в 00:00 UTC.",
-  "Activity":
-    "Активность",
-  "Add a team member":
-    "Добавьте участника",
-  "Change role":
-    "Сменить роль",
-  "Connect a client":
-    "Подключение клиента",
-  "Done":
-    "Готово",
+  Activity: "Активность",
+  "Add a team member": "Добавьте участника",
+  "Change role": "Сменить роль",
+  "Connect a client": "Подключение клиента",
+  Done: "Готово",
   "Every key, model, provider and team in one table, for search and bulk checks.":
     "Все ключи, модели, провайдеры и команды в одной таблице — для поиска и проверки.",
-  "First launch":
-    "Первый запуск",
-  "Members":
-    "Участники",
-  "Move to team":
-    "Перевести в команду",
+  "First launch": "Первый запуск",
+  Members: "Участники",
+  "Move to team": "Перевести в команду",
   "No keys yet. Issue one so the member can call the API.":
     "Ключей пока нет. Выпустите ключ, чтобы участник мог обращаться к API.",
   "No members in this team yet. Add one above: they sign in with a one-time password and get personal keys here.":
     "В этой команде пока нет участников. Добавьте участника выше: он войдёт по одноразовому паролю, а личные ключи вы выпустите здесь.",
-  "No members match the search.":
-    "По запросу никого не нашлось.",
+  "No members match the search.": "По запросу никого не нашлось.",
   "No models configured. Publish one so the team can call it by name.":
     "Моделей пока нет. Опубликуйте модель, чтобы команда могла обращаться к ней по имени.",
   "No providers configured. Connect one with its API key, or approve a member’s offer.":
     "Провайдеров пока нет. Подключите провайдера по API-ключу или одобрите предложение участника.",
-  "Open":
-    "Открыть",
+  Open: "Открыть",
   "Paste a personal key into the test chat to check the whole route.":
     "Вставьте личный ключ в тестовый чат, чтобы проверить весь путь запроса.",
-  "Providers and models":
-    "Провайдеры и модели",
+  "Providers and models": "Провайдеры и модели",
   "Put it in the CAMARADES_API_KEY environment variable.":
     "Положите его в переменную окружения CAMARADES_API_KEY.",
-  "Reset password":
-    "Сбросить пароль",
-  "Send a test request":
-    "Отправьте тестовый запрос",
+  "Reset password": "Сбросить пароль",
+  "Send a test request": "Отправьте тестовый запрос",
   "Shared by every member and key of the team. Resets at 00:00 UTC.":
     "Общий для всех участников и ключей команды. Сбрасывается в 00:00 UTC.",
-  "Team limit per day":
-    "Лимит команды в сутки",
+  "Team limit per day": "Лимит команды в сутки",
   "The new member gets a one-time random password.":
     "Новый участник получит одноразовый случайный пароль.",
-  "Their keys move too.":
-    "Его ключи тоже перейдут.",
-  "To do":
-    "Не сделано",
+  "Their keys move too.": "Его ключи тоже перейдут.",
+  "To do": "Не сделано",
   "Use the key you saved when it was issued. Camarades cannot show it again.":
     "Используйте ключ, который вы сохранили при выдаче. Camarades не может показать его повторно.",
   "You have no API key yet. Ask your administrator to issue one.":
     "У вас пока нет API-ключа. Попросите администратора выпустить его.",
-  "You’ll see the new password once.":
-    "Новый пароль будет показан один раз.",
+  "You’ll see the new password once.": "Новый пароль будет показан один раз.",
   "Cannot remove the role of the last active administrator":
     "Нельзя снять роль с последнего активного администратора",
-  "Team not found":
-    "Команда не найдена",
+  "Team not found": "Команда не найдена",
   "Privacy and cookies": "Конфиденциальность и cookies",
   "Terms of use": "Условия использования",
   "Camarades uses no cookies. Your browser saves the language, theme and notice dismissal. The dashboard token stays in memory until you sign out or reload.":
@@ -167,12 +160,6 @@ const ru = {
   "Private API gateway": "Приватный API-шлюз",
   Limits: "Лимиты",
   Access: "Доступ",
-  "gateway for the team": "шлюз для команды",
-  roles: "роли",
-  "daily limits": "суточных лимита",
-  "daily reset · UTC": "сброс лимитов · UTC",
-  "The smallest remaining limit applies.":
-    "Действует наименьший остаток из трёх.",
   "requests today": "запросов сегодня",
   "team requests left": "осталось у команды",
   "Confirm action": "Подтвердите действие",
@@ -231,25 +218,9 @@ const ru = {
   "Your administrator connects AI providers and sets limits. Each team member gets a personal API key to use the models.":
     "Администратор подключает провайдеров ИИ и задаёт лимиты. Каждый участник команды получает персональный API-ключ для доступа к моделям.",
   "Sign in to the dashboard": "Войти в панель",
-  "How it works": "Как это работает",
-  "Requests left today": "Остаток на сегодня",
-  Demo: "Демо",
-  "API key": "API-ключ",
-  "Up to {count} requests to this model right now":
-    "Сейчас доступно до {count} запросов к этой модели",
-  "The administrator adds the provider’s API address and key to Camarades.":
-    "Администратор указывает в Camarades адрес API провайдера и ключ доступа.",
-  "Share a model": "Откройте доступ к модели",
-  "The administrator chooses a model for the team and sets daily request limits.":
-    "Администратор выбирает модель для команды и задаёт суточные лимиты запросов.",
-  "Send a request": "Отправьте запрос",
-  "Use the gateway address and your personal key in your usual API client.":
-    "Укажите адрес шлюза и персональный ключ в привычном API-клиенте.",
   "These limits apply inside Camarades. Providers may have separate limits.":
     "Эти лимиты действуют внутри Camarades. У провайдеров могут быть свои ограничения.",
   "How do I get access?": "Как получить доступ?",
-  "Ask your team administrator for an account and a personal API key.":
-    "Обратитесь к администратору команды за учётной записью и персональным API-ключом.",
   Refresh: "Обновить",
   "Saving…": "Сохранение…",
   Saved: "Сохранено",

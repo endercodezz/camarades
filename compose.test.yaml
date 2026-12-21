@@ -12,7 +12,7 @@ services:
       interval: 2s
       retries: 20
   tests:
-    image: golang:1.26
+    image: golang:1.27
     working_dir: /src
     volumes:
       - ./go.mod:/src/go.mod:ro

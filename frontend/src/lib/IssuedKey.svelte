@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import ClientSetup from "./ClientSetup.svelte";
 
   let {
     secret,
@@ -40,4 +41,18 @@
       {state === "Copy" ? "" : t(state)}
     </span>
   </div>
+  {#if !password}
+    <p class="next">
+      {t(
+        "Connect OpenCode with this key: run the command yourself or send it to the member. It works once.",
+      )}
+    </p>
+    <ClientSetup {secret} />
+  {/if}
 </section>
+
+<style>
+  .next {
+    margin: 16px 0 12px;
+  }
+</style>

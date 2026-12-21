@@ -34,6 +34,10 @@ type gateway struct {
 	active      concurrency
 	logRate     windows[int]
 	loginRate   windows[string]
+	checkRate   windows[int]
+	links       setupLinks
+	linkRate    windows[int]
+	redeemRate  windows[string]
 	proxy       netip.Prefix
 	bodyBytes   atomic.Int64
 	release     *release.Checker
@@ -61,7 +65,7 @@ type Options struct {
 func New(db *postgres.DB, o Options) http.Handler {
 	dialer := providerDialer(o.PrivateProviders)
 	return newHandler(db, o, true, &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{DialContext: dialer.DialContext, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second}})
+		Transport: &http.Transport{DialContext: dialer.DialContext, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 5 * time.Minute}})
 }
 
 // newHandler builds the gateway. Production handlers require 2FA for
@@ -102,6 +106,7 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	mux.HandleFunc("GET /me", g.me)
 	mux.HandleFunc("POST /me/providers/check", g.checkOffer)
 	mux.HandleFunc("POST /me/providers", g.offerProvider)
+	mux.HandleFunc("PATCH /me/providers/{id}", g.replaceOffer)
 	mux.HandleFunc("POST /me/chatgpt/{action}", g.offerChatGPT)
 	mux.HandleFunc("POST /me/gemini/login", g.startGemini)
 	mux.HandleFunc("DELETE /me/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +160,9 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	for _, path := range []string{"chat/completions", "responses", "messages", "embeddings", "messages/count_tokens"} {
 		mux.HandleFunc("POST /v1/"+path, g.forward)
 	}
+	mux.HandleFunc("POST /connect/codes", g.createLink)
+	mux.HandleFunc("POST /connect/exchange", g.redeemLink)
+	mux.HandleFunc("GET /connect/{script}", connectScript)
 	if ui != "" {
 		fs := http.FileServerFS(os.DirFS(ui))
 		mux.Handle("GET /assets/", fs)

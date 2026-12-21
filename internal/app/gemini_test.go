@@ -25,7 +25,7 @@ func TestGoogleSettings(t *testing.T) {
 		}
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	if geminiRetry(now.Add(time.Hour).Format(http.TimeFormat), now) != now.Add(time.Hour) || geminiRetry("", now) != now.Add(time.Minute) {
+	if geminiPause(now.Add(time.Hour).Format(http.TimeFormat), now) != now.Add(time.Hour) || geminiPause("", now) != now.Add(time.Minute) {
 		t.Fatal("wrong pause interval")
 	}
 }

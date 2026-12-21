@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "./i18n.svelte";
-  // A daily limit for a team or API key, with a switch that removes it.
+  // A daily limit for a team, model or API key, with a switch that removes it.
   // The form reads it with limitFrom: "daily" is left out while unlimited.
   let {
     value,

@@ -12,6 +12,10 @@ import (
 	"camarades/internal/adapter/postgres"
 )
 
+// maxConcurrent is the number of simultaneous requests per personal key. A
+// coding agent runs several subtasks at once and names the session in parallel.
+const maxConcurrent = 8
+
 type concurrency struct {
 	sync.Mutex
 	keys map[int]int
@@ -23,7 +27,7 @@ func (c *concurrency) take(id int) bool {
 	if c.keys == nil {
 		c.keys = make(map[int]int)
 	}
-	if c.keys[id] >= 4 {
+	if c.keys[id] >= maxConcurrent {
 		return false
 	}
 	c.keys[id]++
@@ -38,12 +42,20 @@ func (c *concurrency) release(id int) {
 	}
 }
 
-// Fixed one-minute windows with bounded cardinality, including unknown sources.
+// Fixed one-minute windows with bounded memory. Once maxSources keys are known,
+// new ones share a common budget for the rest of the minute: a flood of
+// addresses slows newcomers down but does not lock all of them out.
 type windows[K comparable] struct {
 	sync.Mutex
-	minute int64
-	counts map[K]int
+	minute   int64
+	counts   map[K]int
+	overflow int
 }
+
+const (
+	maxSources     = 16384
+	overflowBudget = 600
+)
 
 func (l *windows[K]) allow(key K, limit int, now time.Time) bool {
 	l.Lock()
@@ -51,9 +63,14 @@ func (l *windows[K]) allow(key K, limit int, now time.Time) bool {
 	if m := now.Unix() / 60; l.counts == nil || l.minute != m {
 		l.minute = m
 		l.counts = make(map[K]int)
+		l.overflow = 0
 	}
-	if l.counts[key] >= limit || (l.counts[key] == 0 && len(l.counts) >= 16384) {
+	if l.counts[key] >= limit {
 		return false
+	}
+	if l.counts[key] == 0 && len(l.counts) >= maxSources {
+		l.overflow++
+		return l.overflow <= overflowBudget
 	}
 	l.counts[key]++
 	return true

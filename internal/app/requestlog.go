@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // logWriter remembers the response status and short notes on why a request
@@ -39,10 +39,18 @@ func (l *logWriter) Write(b []byte) (int, error) {
 // Unwrap lets http.ResponseController reach Flush on the real writer.
 func (l *logWriter) Unwrap() http.ResponseWriter { return l.ResponseWriter }
 
+// maxDetail bounds the stored reason in bytes.
+const maxDetail = 500
+
 func (l *logWriter) detail() string {
-	s := strings.Join(l.notes, "; ")
-	if len(s) > 500 {
-		s = s[:500]
+	s := strings.ToValidUTF8(strings.Join(l.notes, "; "), "")
+	if len(s) > maxDetail {
+		// Cut at a character boundary: PostgreSQL refuses broken UTF-8.
+		n := maxDetail
+		for !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n]
 	}
 	return s
 }
@@ -58,7 +66,7 @@ var errorCode = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
 
 // providerError extracts only the error type or code from a provider error
 // body. Messages may quote the request, so they are never kept.
-func providerError(body io.Reader) string {
+func providerError(data []byte) string {
 	var e struct {
 		Type  string `json:"type"`
 		Code  any    `json:"code"`
@@ -67,10 +75,6 @@ func providerError(body io.Reader) string {
 			Code any    `json:"code"`
 		} `json:"error"`
 	}
-	if body == nil {
-		return ""
-	}
-	data, _ := io.ReadAll(io.LimitReader(body, 16<<10))
 	if json.Unmarshal(data, &e) != nil {
 		return ""
 	}

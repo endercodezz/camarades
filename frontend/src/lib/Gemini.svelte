@@ -151,7 +151,9 @@
                 {#if account.owner}<br /><small class="detail">
                     {t("Offered by")}
                     {account.owner}
-                  </small>{/if}
+                  </small>{#if account.moved}<br /><small class="detail">
+                    {t("The owner moved to another team, so this account no longer serves the old one.")}
+                  </small>{/if}{/if}
               </td>
               <td><code>{account.project}</code></td>
               <td>
@@ -184,6 +186,14 @@
                       {t("Reject")}
                     </button>
                   {:else if account.status === "approved"}
+                    {#if account.paused && account.enabled}
+                      <button
+                        onclick={() =>
+                          save("gemini/" + account.id, "PATCH", { enabled: true })}
+                      >
+                        {t("End pause")}
+                      </button>
+                    {/if}
                     <button
                       onclick={() =>
                         save("gemini/" + account.id, "PATCH", {

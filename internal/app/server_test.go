@@ -3,10 +3,10 @@ package app
 import (
 	"camarades/internal/adapter/postgres"
 	"context"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pquerna/otp/totp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +16,21 @@ import (
 	"testing"
 	"time"
 )
+
+// totpCode is the code an authenticator app shows for a base32 secret.
+func totpCode(secret string, at time.Time) (string, error) {
+	key, err := base32.StdEncoding.DecodeString(secret)
+	return hotp(key, uint64(at.Unix()/30)), err
+}
+
+// Test values of RFC 4226, appendix D.
+func TestHOTP(t *testing.T) {
+	for i, want := range strings.Fields("755224 287082 359152 969429 338314 254676 287922 162583 399871 520489") {
+		if got := hotp([]byte("12345678901234567890"), uint64(i)); got != want {
+			t.Errorf("counter %d: %s, want %s", i, got, want)
+		}
+	}
+}
 
 func TestTOTPURI(t *testing.T) {
 	got := totpURI("И +/:?#", "TEST")
@@ -358,7 +373,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("POST", "/auth/totp/enable", second, body("invalid"), 409)
 	call("POST", "/auth/totp/enable", unrelated, body("invalid"), 401)
 	gen := func(at time.Time) string {
-		code, err := totp.GenerateCode(setup.Secret, at)
+		code, err := totpCode(setup.Secret, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -438,6 +453,9 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	testTeamMembers(t, db, call, login, root)
 	testUnlimited(t, db, call, login, root)
+	t.Run("model access", func(t *testing.T) { testModelAccess(t, db, call, login, root) })
+	t.Run("client setup", func(t *testing.T) { testConnect(t, db, call, root) })
+	t.Run("team isolation", func(t *testing.T) { testTeamIsolation(t, db, call, login, root) })
 	t.Run("team limits", func(t *testing.T) { testTeamLimits(t, db, call, login, root) })
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db) })
@@ -462,7 +480,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	if factor.URI != totpURI("guarded", factor.Secret) {
 		t.Fatal("wrong administrator setup label")
 	}
-	enable, err := totp.GenerateCode(factor.Secret, time.Now())
+	enable, err := totpCode(factor.Secret, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +20,10 @@ type geminiAccount struct {
 	id            int
 	name, project string
 	sealed        []byte
+}
+
+func (a *geminiAccount) account() upstream {
+	return upstream{table: "gemini_accounts", id: a.id, label: "Gemini " + a.name}
 }
 
 func (g *gateway) googleSession(a geminiAccount) (googleTokens, error) {
@@ -93,18 +96,9 @@ func (g *gateway) askGemini(ctx context.Context, a geminiAccount, team int, body
 	}
 }
 
-func geminiRetry(value string, now time.Time) time.Time {
-	if n, err := strconv.ParseInt(value, 10, 32); err == nil && n > 0 {
-		return now.Add(time.Duration(n) * time.Second)
-	}
-	if until, err := http.ParseTime(value); err == nil && until.After(now) {
-		return until
-	}
-	return now.Add(time.Minute)
-}
-
-// Only an upstream 429 before any output can advance to another account.
-// All attempts share the single reservation made by account.
+// relayGemini walks the accounts in order. It moves on only before any output
+// and only when an account is out of quota, refused or signed out. All attempts
+// share the single reservation made by account.
 func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team int, body []byte) int {
 	last := 0
 	for {
@@ -122,21 +116,19 @@ func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team i
 		resp, err := g.askGemini(ctx, a, team, body)
 		if err != nil {
 			if errors.Is(err, googleDenied) {
-				note(w, "Gemini account %d: authorization failed", a.id)
+				// A revoked account must not take the other ones down with it.
+				note(w, "Gemini %s: sign-in failed, skipped", a.name)
+				g.pause(a.account(), time.Now().Add(refusedPause))
+				continue
 			}
 			return failExchange(w, ctx, err)
 		}
-		if resp.StatusCode != http.StatusTooManyRequests {
-			defer resp.Body.Close()
-			note(w, "via Gemini account %d", a.id)
-			return g.pass(ctx, w, resp)
+		if g.setAside(w, a.account(), resp, func() time.Time { return geminiPause(resp.Header.Get("Retry-After"), time.Now()) }) {
+			continue
 		}
-		resp.Body.Close()
-		until := geminiRetry(resp.Header.Get("Retry-After"), time.Now())
-		note(w, "Gemini account %d: limit reached", a.id)
-		if _, err := g.db.Exec(ctx, "UPDATE gemini_accounts SET blocked_until=greatest(blocked_until,$1) WHERE id=$2", until, a.id); err != nil {
-			return failExchange(w, ctx, err)
-		}
+		defer resp.Body.Close()
+		note(w, "via Gemini %s", a.name)
+		return g.pass(ctx, w, resp)
 	}
 	var wait *int64
 	if err := g.db.QueryRow(ctx, `SELECT ceil(extract(epoch FROM min(blocked_until)-now()))::bigint
@@ -147,9 +139,7 @@ func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team i
 		fail(w, 503, "No Gemini account available")
 		return 503
 	}
-	w.Header().Set("Retry-After", strconv.FormatInt(max(*wait, 1), 10))
-	fail(w, 429, "All Gemini accounts are paused")
-	return 429
+	return allPaused(w, "Gemini accounts", *wait)
 }
 
 func geminiChat(payload map[string]json.RawMessage) ([]byte, error) {

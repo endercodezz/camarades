@@ -13,9 +13,8 @@ func Doctor(ctx context.Context, db interface {
 	var admin, unguarded, provider, model, key, paired, available bool
 	err := db.QueryRow(ctx, `
 WITH routes AS (
- SELECT m.team_id, bool_or(m.day<>current_date OR m.used<m.daily) AS available
- FROM models m JOIN live_providers p ON p.id=m.provider
- WHERE m.enabled GROUP BY m.team_id
+ SELECT m.team_id, bool_or(m.daily IS NULL OR m.day<>current_date OR m.used<m.daily) AS available
+ FROM models m WHERE m.enabled AND EXISTS(SELECT FROM live_routes l WHERE l.model=m.id) GROUP BY m.team_id
 ), members AS (
  SELECT k.team_id, bool_or(k.daily IS NULL OR k.day<>current_date OR k.used<k.daily) AS available
  FROM api_keys k JOIN accounts a ON a.id=k.account AND a.team_id=k.team_id

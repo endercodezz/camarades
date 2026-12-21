@@ -11,8 +11,8 @@ import (
 	"io"
 	"log"
 	"maps"
+	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,28 +28,39 @@ type keyRoute struct {
 	sealed         []byte
 	live, paused   bool
 	wait           int64
-	body           []byte
-	target         string
-	translate      bool
-	opts           anthropic.Options
+	// faulty is set while the panel shows a refused credential for this key.
+	faulty bool
+	// balance spreads personal keys over the provider keys of the model.
+	balance bool
+}
+
+// attempt is a request prepared for one provider key.
+type attempt struct {
+	body      []byte
+	target    string
+	translate bool
+	opts      anthropic.Options
 }
 
 // keyProtocols switch between provider keys through model_fallbacks. ChatGPT,
 // Gemini and OpenCode rotate their own accounts instead.
 func keyProtocol(protocol string) bool { return protocol == "openai" || protocol == "anthropic" }
 
-// modelRoutes finds a model of the key's team with one query and lists its
+func (k *keyRoute) account() upstream {
+	return upstream{table: "providers", id: k.id, label: "Provider key " + k.name, secret: k.sealed}
+}
+
+// modelRoutes finds a model the key may use with one query and lists its
 // providers in order. The main provider (position 0) is always listed, so its
 // protocol decides the route even when it is switched off; live says whether
-// it may serve. Backups are listed only when live, and those owned by a member
-// serve only that member's team.
+// it may serve. Backups are listed only when live.
 func (g *gateway) modelRoutes(ctx context.Context, key int, model string) (team int, routes []keyRoute, err error) {
-	rows, err := g.db.Query(ctx, `SELECT m.team_id,p.id,p.name,p.protocol,p.base,p.secret,coalesce(r.upstream,''),
- p.id IN (SELECT id FROM live_providers),coalesce(p.blocked_until>now(),false),coalesce(ceil(extract(epoch FROM p.blocked_until-now()))::bigint,0)
- FROM models m JOIN model_routes r ON r.model=m.id JOIN providers p ON p.id=r.provider
- WHERE m.name=$1 AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$2)
- AND (r.position=0 OR (p.id IN (SELECT id FROM live_providers) AND p.protocol IN ('openai','anthropic')
- AND (p.owner IS NULL OR EXISTS(SELECT 1 FROM accounts o WHERE o.id=p.owner AND o.team_id=m.team_id))))
+	rows, err := g.db.Query(ctx, `SELECT m.team_id,m.balance,p.id,p.name,p.protocol,p.base,p.secret,coalesce(r.upstream,''),
+ l.model IS NOT NULL,p.fault IS NOT NULL,coalesce(p.blocked_until>now(),false),coalesce(ceil(extract(epoch FROM p.blocked_until-now()))::bigint,0)
+ FROM api_keys k JOIN models m ON m.team_id=k.team_id JOIN model_routes r ON r.model=m.id JOIN providers p ON p.id=r.provider
+ LEFT JOIN live_routes l ON l.model=r.model AND l.provider=r.provider
+ WHERE k.id=$2 AND m.name=$1 AND m.enabled AND key_allows(k,m.id)
+ AND (r.position=0 OR (l.model IS NOT NULL AND p.protocol IN ('openai','anthropic')))
  ORDER BY r.position`, model, key)
 	if err != nil {
 		return 0, nil, err
@@ -57,7 +68,7 @@ func (g *gateway) modelRoutes(ctx context.Context, key int, model string) (team 
 	defer rows.Close()
 	for rows.Next() {
 		var k keyRoute
-		if err := rows.Scan(&team, &k.id, &k.name, &k.protocol, &k.base, &k.sealed, &k.upstream, &k.live, &k.paused, &k.wait); err != nil {
+		if err := rows.Scan(&team, &k.balance, &k.id, &k.name, &k.protocol, &k.base, &k.sealed, &k.upstream, &k.live, &k.faulty, &k.paused, &k.wait); err != nil {
 			return 0, nil, err
 		}
 		routes = append(routes, k)
@@ -86,29 +97,27 @@ func keyRoutes(all []keyRoute, path string) ([]keyRoute, int64) {
 	return routes, wait
 }
 
-// prepare builds the provider request body for one route from the client payload.
-func (k *keyRoute) prepare(payload map[string]json.RawMessage, path string) error {
+// prepare builds the provider request for one route from the client payload.
+func (k *keyRoute) prepare(payload map[string]json.RawMessage, path string) (a attempt, err error) {
 	p := maps.Clone(payload)
 	if k.upstream != "" {
 		p["model"], _ = json.Marshal(k.upstream)
 	}
 	if k.protocol == "openai" && path == "/chat/completions" {
 		if err := prepareCompatible(k.base, p); err != nil {
-			return err
+			return a, err
 		}
 	}
+	a.target = path
 	// Anthropic models also answer Chat Completions clients through translation.
-	k.translate = k.protocol == "anthropic" && path == "/chat/completions"
-	k.target = path
-	var err error
-	if k.translate {
-		k.body, k.opts, err = anthropic.ChatRequest(p)
-		k.target = "/messages"
+	if a.translate = k.protocol == "anthropic" && path == "/chat/completions"; a.translate {
+		a.target = "/messages"
+		a.body, a.opts, err = anthropic.ChatRequest(p)
 	} else {
 		// Re-encode the envelope so duplicate keys cannot select another upstream model.
-		k.body, err = json.Marshal(p)
+		a.body, err = json.Marshal(p)
 	}
-	return err
+	return a, err
 }
 
 // forwardKeys serves a model from its main provider key and its backups.
@@ -131,8 +140,7 @@ func (g *gateway) forwardKeys(ctx context.Context, cancel context.CancelFunc, w 
 		}
 	}
 	if len(routes) == 0 {
-		w.Header().Set("Retry-After", strconv.FormatInt(max(wait, 1), 10))
-		fail(w, 429, "All provider keys are paused")
+		allPaused(w, "provider keys", wait)
 		return
 	}
 	if reserve && !bytes.Equal(payload["stream"], []byte("true")) {
@@ -144,33 +152,62 @@ func (g *gateway) forwardKeys(ctx context.Context, cancel context.CancelFunc, w 
 		}
 		defer free()
 	}
-	for i := range routes {
-		if err := routes[i].prepare(payload, path); err != nil {
-			fail(w, 400, "Invalid request")
-			return
-		}
+	if routes[0].balance {
+		// The same personal key keeps its provider key, so prompt caches stay warm.
+		n := id % len(routes)
+		routes = append(routes[n:len(routes):len(routes)], routes[:n]...)
 	}
-	// A model with a single key behaves as before: its errors reach the client
-	// and nothing is paused.
+	// Only the first body is built now: a request the gateway cannot convert is
+	// refused before it costs quota. Later bodies are built when their turn comes.
+	first, err := routes[0].prepare(payload, path)
+	if err != nil {
+		fail(w, 400, "Invalid request")
+		return
+	}
+	// A model with a single key passes its errors to the client and never pauses.
 	backups := len(all) > 1
-	g.account(ctx, cancel, w, id, model, path, func() int { return g.relayKeys(w, r, routes, model, backups) })
+	g.account(ctx, cancel, w, id, model, path, func() int {
+		return g.relayKeys(w, r, routes, first, func(k keyRoute) (attempt, error) { return k.prepare(payload, path) }, model, backups)
+	})
 }
 
-// relayKeys tries the routes in order. It moves on only when a key answers
-// 429, 401, 402 or 403, before anything reached the client. A network error
-// is not repeated: the provider may already have run the request.
-func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []keyRoute, model string, backups bool) int {
+// unsent reports whether the connection was never established, so the provider
+// cannot have run the request.
+func unsent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// relayKeys tries the routes in order, before anything reached the client. It
+// moves on when a key is out of quota or refused (429, 401, 402, 403) and when
+// the provider certainly did not run the request: no connection, 503 or 529.
+// Any other failure is final, because repeating it could run the request twice.
+func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []keyRoute, next attempt, prepare func(keyRoute) (attempt, error), model string, backups bool) int {
 	for i, k := range routes {
+		last := i == len(routes)-1
+		if i > 0 {
+			// Drop the previous body first: one prepared copy per request.
+			next = attempt{}
+			var err error
+			if next, err = prepare(k); err != nil {
+				if !last {
+					note(w, "Provider key %s: request not supported, skipped", k.name)
+					continue
+				}
+				fail(w, 400, "Invalid request")
+				return 400
+			}
+		}
 		token, err := g.vault.Open(nil, nil, k.sealed, providerContext(k.protocol, k.base))
 		if err != nil {
-			if i < len(routes)-1 {
+			if !last {
 				note(w, "Provider key %s: key unavailable, skipped", k.name)
 				continue
 			}
 			fail(w, 503, "Provider credentials unavailable")
 			return 503
 		}
-		req, err := http.NewRequestWithContext(r.Context(), "POST", k.base+k.target, bytes.NewReader(k.body))
+		req, err := http.NewRequestWithContext(r.Context(), "POST", k.base+next.target, bytes.NewReader(next.body))
 		if err != nil {
 			fail(w, 500, "Invalid provider URL")
 			return 500
@@ -184,32 +221,40 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 		}
 		resp, err := g.client.Do(req)
 		if err != nil {
+			if !last && unsent(err) && r.Context().Err() == nil {
+				note(w, "Provider key %s: no connection, switched", k.name)
+				g.pause(k.account(), time.Now().Add(time.Minute))
+				continue
+			}
 			return failExchange(w, r.Context(), err)
 		}
-		if backups {
+		g.trackFault(k, resp.StatusCode)
+		if !last {
+			limit := func() time.Time { return pauseUntil(resp.Header.Get("Retry-After"), time.Now()) }
+			if g.setAside(w, k.account(), resp, limit) {
+				continue
+			}
+			if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == 529 {
+				resp.Body.Close()
+				note(w, "Provider key %s: HTTP %d, skipped", k.name, resp.StatusCode)
+				g.pause(k.account(), time.Now().Add(time.Minute))
+				continue
+			}
+		} else if backups {
+			// The last key passes its own error on, and rests like the others.
 			switch resp.StatusCode {
 			case 429:
-				g.pauseProvider(k.id, pauseUntil(resp.Header.Get("Retry-After"), time.Now()))
-				if i < len(routes)-1 {
-					resp.Body.Close()
-					note(w, "Provider key %s: limit reached, switched", k.name)
-					continue
-				}
+				g.pause(k.account(), pauseUntil(resp.Header.Get("Retry-After"), time.Now()))
 			case 401, 402, 403:
-				g.pauseProvider(k.id, time.Now().Add(5*time.Minute))
-				if i < len(routes)-1 {
-					resp.Body.Close()
-					note(w, "Provider key %s: HTTP %d, skipped", k.name, resp.StatusCode)
-					continue
-				}
+				g.pause(k.account(), time.Now().Add(refusedPause))
 			}
 		}
 		defer resp.Body.Close()
 		if i > 0 {
 			note(w, "via provider key %s", k.name)
 		}
-		if k.translate {
-			return g.answerAnthropicChat(w, r.Context(), resp, k.opts, model)
+		if next.translate {
+			return g.answerAnthropicChat(w, r.Context(), resp, next.opts, model)
 		}
 		return g.pass(r.Context(), w, resp)
 	}
@@ -218,21 +263,22 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 	return 502
 }
 
-func (g *gateway) pauseProvider(id int, until time.Time) {
+// trackFault remembers a refused credential for the panel and forgets it after
+// the first accepted request. Healthy keys cost no extra write.
+func (g *gateway) trackFault(k keyRoute, status int) {
+	refused := status == 401 || status == 402 || status == 403
+	if !refused && (!k.faulty || status >= 300) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	if _, err := g.db.Exec(ctx, "UPDATE providers SET blocked_until=$1 WHERE id=$2", until, id); err != nil {
-		log.Print("could not pause provider ", id)
+	query := "UPDATE providers SET fault=NULL,faulted=NULL WHERE id=$1 AND secret=$2 AND $3::int>0"
+	if refused {
+		query = "UPDATE providers SET fault=$3,faulted=now() WHERE id=$1 AND secret=$2"
 	}
-}
-
-// pauseUntil reads Retry-After in seconds and keeps the pause within bounds.
-func pauseUntil(header string, now time.Time) time.Time {
-	seconds, err := strconv.Atoi(header)
-	if err != nil || seconds <= 0 {
-		return now.Add(30 * time.Minute)
+	if _, err := g.db.Exec(ctx, query, k.id, k.sealed, status); err != nil {
+		log.Print("could not update provider state ", k.id)
 	}
-	return now.Add(time.Duration(min(max(seconds, 60), 7*86400)) * time.Second)
 }
 
 // answerAnthropicChat returns a Messages API answer in the Chat Completions shape.

@@ -28,7 +28,7 @@ func TestQuotaRetryAfter(t *testing.T) {
 func TestProviderHeaders(t *testing.T) {
 	g := gateway{}
 	w := httptest.NewRecorder()
-	g.pass(t.Context(), w, &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"17"}}})
+	g.pass(t.Context(), w, &http.Response{Body: http.NoBody, StatusCode: 429, Header: http.Header{"Retry-After": {"17"}}})
 	if w.Header().Get("Retry-After") != "17" {
 		t.Error("provider retry interval lost")
 	}

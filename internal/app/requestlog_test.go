@@ -17,7 +17,7 @@ func TestProviderError(t *testing.T) {
 		`{"error":{"type":"error"}}`: "",
 		`{"error":{"code":null}}`:    "",
 	} {
-		if got := providerError(strings.NewReader(body)); got != want {
+		if got := providerError([]byte(body)); got != want {
 			t.Errorf("%s: got %q want %q", body, got, want)
 		}
 	}

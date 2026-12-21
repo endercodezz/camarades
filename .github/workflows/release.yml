@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The notes compare migrations with the previous tag.
+          fetch-depth: 0
       - name: Check tag against VERSION
         id: meta
         run: |
@@ -72,6 +74,8 @@ jobs:
         run: |
           notes="$(mktemp)"
           {
+            sh ops/release_notes.sh "$VERSION"
+            echo
             echo "Image: \`$IMAGE:$VERSION\` (linux/amd64, linux/arm64)"
             echo
             echo "Install: \`curl -fsSL $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/install.sh | sudo sh -s -- gw.example.com\`"

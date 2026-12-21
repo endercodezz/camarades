@@ -9,6 +9,9 @@
 # rollback restores the newest of those copies. CAMARADES_SKIP_BACKUP=1 skips
 # the copy, CAMARADES_YES=1 answers yes to questions.
 #
+# An update replaces the deployment files. Put your own Compose changes into
+# compose.override.yaml: Compose reads it and this script never touches it.
+#
 # The release workflow replaces __REPOSITORY__ with the publishing repository,
 # so a fork installs and updates from its own releases.
 set -eu
@@ -83,12 +86,48 @@ fetch() {
 	fi
 	mkdir -p "$DIR"
 	chmod 755 "$DIR"
+	keep_modified
 	tar -xzf "$work/camarades-deploy.tar.gz" -C "$DIR" --no-same-owner
+	(cd "$DIR" && sha256sum $BUNDLED >"$SUMS")
 }
 
+# Files of the release bundle, and their checksums as they were installed.
+BUNDLED="compose.yaml Caddyfile bootstrap.sh database.sh install.sh"
+SUMS=.installed.sha256
 # Deployment files kept with each backup, so a rollback restores the exact stack.
-FILES="compose.yaml Caddyfile bootstrap.sh database.sh install.sh"
+FILES="$BUNDLED $SUMS"
 KEEP=5
+
+# keep_modified saves files the operator edited before a release replaces them.
+# Releases up to 0.1.0 left no checksums: then only the update backup has them.
+keep_modified() {
+	[ -f "$DIR/compose.yaml" ] || return 0
+	if [ ! -f "$DIR/$SUMS" ]; then
+		say "Files in $DIR are replaced by the new release. If you edited them, take your changes from the backup."
+		return 0
+	fi
+	saved="$DIR/modified-$(date -u +%Y%m%dT%H%M%SZ)"
+	for file in $BUNDLED; do
+		[ -f "$DIR/$file" ] || continue
+		if ! (cd "$DIR" && grep "[ *]$file\$" "$SUMS" | sha256sum -c - >/dev/null 2>&1); then
+			mkdir -p "$saved"
+			cp -p "$DIR/$file" "$saved/"
+			say "WARNING: $file was edited and is replaced by the new release. Your version: $saved/$file"
+		fi
+	done
+	if [ -d "$saved" ]; then
+		say "Move Compose changes to $DIR/compose.override.yaml: updates keep that file."
+	fi
+}
+
+# start brings the stack up. Docker may still hold a port of the container it
+# replaces, so a failed first attempt is repeated once.
+start() {
+	docker compose up -d --wait --pull missing --remove-orphans && return
+	say "Starting again in 10 seconds"
+	sleep 10
+	docker compose up -d --wait --pull missing --remove-orphans
+}
 
 confirm() {
 	[ "${CAMARADES_YES:-}" = 1 ] && return
@@ -145,6 +184,8 @@ rollback() {
 	for file in $FILES; do
 		[ ! -f "$source/$file" ] || cp "$source/$file" .
 	done
+	# Checksums of the newer release do not describe the restored files.
+	[ -f "$source/$SUMS" ] || rm -f "$SUMS"
 	docker compose up -d --wait db
 	# Recreate the database: objects of newer migrations must not survive.
 	docker compose exec -T db psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 \
@@ -152,7 +193,7 @@ rollback() {
 	docker compose exec -T db psql -q -U postgres -d camarades -v ON_ERROR_STOP=1 \
 		-c 'GRANT CONNECT ON DATABASE camarades TO camarades' -c 'GRANT USAGE, CREATE ON SCHEMA public TO camarades'
 	docker compose exec -T db pg_restore -U postgres -d camarades --exit-on-error --no-owner --role=camarades <"$source/camarades.dump"
-	docker compose up -d --wait --pull missing --remove-orphans
+	start
 	say "Camarades $to is running again. The copy made before the rollback is in $DIR/backups."
 }
 
@@ -199,7 +240,7 @@ set_env UPDATE_REPOSITORY "$REPOSITORY"
 domain=$(sed -n 's/^DOMAIN=//p' "$DIR/.env")
 
 cd "$DIR"
-docker compose up -d --wait --pull missing --remove-orphans
+start
 
 say ""
 if [ "$fresh" = 1 ]; then

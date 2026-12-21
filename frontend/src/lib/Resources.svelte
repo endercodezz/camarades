@@ -1,13 +1,15 @@
 <script lang="ts">
   import { confirmAction } from "./Confirmation.svelte";
   import { t } from "./i18n.svelte";
-  import type { Snapshot } from "./api";
+  import { limitFrom, type Model, type Provider, type Snapshot } from "./api";
   import Icon from "./Icon.svelte";
   import ModelDiscovery from "./ModelDiscovery.svelte";
   import ProviderFields from "./ProviderFields.svelte";
   import { addedRows } from "./motion";
   import { formatDateTime } from "./format";
   import Fallbacks from "./Fallbacks.svelte";
+  import LimitField from "./LimitField.svelte";
+  import ReplaceKey from "./ReplaceKey.svelte";
   const highlight = addedRows();
   let {
     token,
@@ -26,16 +28,30 @@
     protocol = $state("openai"),
     secret = $state(""),
     provider = $state<number>(),
-    daily = $state(100),
+    replacing = $state<number>(),
     upstream = $state(""),
     team = $state(1);
   const selected = $derived(data.providers.find((p) => p.id === provider));
-  async function add(e: SubmitEvent) {
+  const keyed = (p: Provider) =>
+    ["openai", "anthropic", "opencode"].includes(p.protocol);
+  function status(item: Model | Provider) {
+    if ("status" in item && item.status !== "approved")
+      return item.status === "pending" ? t("Awaiting approval") : t("Rejected");
+    if (!item.enabled) return t("Disabled");
+    if ("available" in item && !item.available)
+      return t("No working provider");
+    if ("fault" in item && item.fault)
+      return t("Key refused") + " · HTTP " + item.fault;
+    if ("paused" in item && item.paused)
+      return t("Paused until") + " " + formatDateTime(item.paused);
+    return t("Enabled");
+  }
+  async function add(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
     const payload =
       kind === "providers"
         ? { name, base, protocol, secret, consent }
-        : { name, provider, team, upstream, daily };
+        : { name, provider, team, upstream, ...limitFrom(e.currentTarget) };
     if (await save(kind, "POST", payload)) {
       name = "";
       secret = "";
@@ -91,15 +107,7 @@
       </label>
     {/if}
     {#if kind !== "providers"}
-      <label>
-        {t("Requests per day")}<input
-          required
-          type="number"
-          min="1"
-          bind:value={daily}
-        />
-        <span class="hint">{t("Set a positive daily request limit")}</span>
-      </label>
+      <LimitField value={1000} label={t("Requests per day")} />
     {/if}
     <button class="primary" disabled={kind === "providers" && !consent}>
       <Icon name="plus" size={17} />{kind === "models"
@@ -146,21 +154,35 @@
                     e.preventDefault();
                     save(kind + "/" + item.id, "PATCH", {
                       team: item.team,
-                      daily: Number(new FormData(e.currentTarget).get("daily")),
+                      ...limitFrom(e.currentTarget),
                     });
                   }}
                 >
                   {item.used} /
-                  <input
-                    aria-label={t("Daily limit for") + " " + item.name}
-                    name="daily"
-                    type="number"
-                    min="1"
+                  <LimitField
+                    label={t("Daily limit for") + " " + item.name}
                     value={item.daily}
-                    required
+                    hideLabel
                   /><button>{t("Save")}</button>
                 </form>
-              {:else}{item.protocol} · <code>{item.base}</code>{/if}
+              {:else}{item.protocol} · <code>{item.base}</code>
+                {#if item.protocol === "openai" && !item.owner && item.enabled}
+                  <div class="check">
+                    <ModelDiscovery
+                      {token}
+                      path={"providers/" + item.id + "/models"}
+                    />
+                  </div>
+                {/if}
+                {#if replacing === item.id}
+                  <ReplaceKey
+                    name={item.name}
+                    path={"providers/" + item.id}
+                    {save}
+                    close={() => (replacing = undefined)}
+                  />
+                {/if}
+              {/if}
             </td>
             <td>
               <span
@@ -169,22 +191,16 @@
                   {
                     enabled:
                       item.enabled &&
-                      (!("available" in item) || item.available),
+                      (!("available" in item) || item.available) &&
+                      (!("fault" in item) || (!item.fault && !item.paused)),
                   },
                 ]}
               >
-                {"status" in item && item.status !== "approved"
-                  ? item.status === "pending"
-                    ? t("Awaiting approval")
-                    : t("Rejected")
-                  : !item.enabled
-                  ? t("Disabled")
-                  : "available" in item && !item.available
-                    ? t("Provider off")
-                    : "paused" in item && item.paused
-                      ? t("Paused until") + " " + formatDateTime(item.paused)
-                      : t("Enabled")}
+                {status(item)}
               </span>
+              {#if "moved" in item && item.moved}<br /><small class="detail">
+                  {t("The owner moved to another team, so this key no longer serves the old one.")}
+                </small>{/if}
             </td>
             <td>
               <div class="actions">
@@ -211,6 +227,23 @@
                       save("providers/" + item.id + "/reject", "POST")}
                   >
                     {t("Reject")}
+                  </button>
+                {/if}
+                {#if "protocol" in item && keyed(item) && item.status === "approved"}
+                  <button
+                    class={{ primary: !!item.fault && replacing !== item.id }}
+                    onclick={() =>
+                      (replacing = replacing === item.id ? undefined : item.id)}
+                  >
+                    {t("Replace key")}
+                  </button>
+                {/if}
+                {#if "paused" in item && item.paused && item.enabled}
+                  <button
+                    onclick={() =>
+                      save("providers/" + item.id, "PATCH", { enabled: true })}
+                  >
+                    {t("End pause")}
                   </button>
                 {/if}
                 <button
@@ -244,3 +277,15 @@
       ? t("No models configured. Publish one so the team can call it by name.")
       : t("No providers configured. Connect one with its API key, or approve a member’s offer.")}
   </p>{/if}
+
+<style>
+  td:first-child {
+    min-width: 8rem;
+  }
+  .check {
+    margin-top: 6px;
+  }
+  .limit :global(input[type="number"]) {
+    width: 7rem;
+  }
+</style>

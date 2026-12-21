@@ -6,8 +6,13 @@ export type Provider = Item & {
   status: OfferStatus;
   owner: string | null;
   consented: string | null;
-  // An OpenCode account waits until then after reaching a limit.
+  // A key waits until then after reaching a limit or an error.
   paused: string | null;
+  // HTTP status of the last refusal of the key itself (401, 402 or 403).
+  fault: number | null;
+  faulted: string | null;
+  // The owner left the team this resource was offered to.
+  moved: boolean;
 };
 export type Model = Item &
   Quota & {
@@ -16,10 +21,12 @@ export type Model = Item &
     provider: string;
     providerId: number;
     available: boolean;
+    // Personal keys are spread over the main and backup provider keys.
+    balance: boolean;
     // Backup provider keys, tried in this order after the main one.
     fallbacks: { provider: number; name: string; upstream: string | null }[];
   };
-// A null daily limit means the team or API key is unlimited.
+// A null daily limit means unlimited.
 export type Quota = { used: number; daily: number | null };
 // limitFrom turns a form with LimitField into the request body.
 export function limitFrom(form: HTMLFormElement) {
@@ -44,10 +51,11 @@ type Group = Quota & { name: string };
 export type Member = {
   name: string;
   team: Group;
-  keys: (Group & { id: number })[];
+  // models is null when the key opens every model of the team.
+  keys: (Group & { id: number; models: string[] | null })[];
   models: Group[];
   offers: {
-    gemini: (Item & { project: string; status: OfferStatus })[];
+    gemini: (Item & { project: string; status: OfferStatus; moved: boolean })[];
     providers: {
       id: number;
       name: string;
@@ -55,6 +63,7 @@ export type Member = {
       protocol: string;
       status: OfferStatus;
       enabled: boolean;
+      moved: boolean;
       models: string[];
     }[];
     chatgpt: {
@@ -62,6 +71,7 @@ export type Member = {
       name: string;
       status: OfferStatus;
       enabled: boolean;
+      moved: boolean;
     }[];
   };
 };
@@ -84,6 +94,7 @@ export type Snapshot = {
   gemini: (Item & {
     project: string;
     paused: string | null;
+    moved: boolean;
     status: OfferStatus;
     owner: string | null;
     team: number | null;
@@ -95,6 +106,7 @@ export type Snapshot = {
     checked: string;
     enabled: boolean;
     paused: string | null;
+    moved: boolean;
     status: OfferStatus;
     owner: string | null;
     team: number | null;
@@ -115,7 +127,8 @@ export type Snapshot = {
   team: Group;
   providers: Provider[];
   models: Model[];
-  keys: (Item & Quota & { team: number; account: number })[];
+  keys: (Item &
+    Quota & { team: number; account: number; models: number[] | null })[];
   usage: { date: string; count: number; errors: number }[];
   logs: Entry[];
 };

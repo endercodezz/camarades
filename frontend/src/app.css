@@ -233,9 +233,13 @@ select {
   cursor: pointer;
 }
 .hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+/* A hint next to a field explains what is wrong with it. */
+:is(input, select) + .hint {
   display: none;
   color: var(--error);
-  font-size: 12px;
 }
 :user-invalid + .hint {
   display: block;

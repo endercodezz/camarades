@@ -11,7 +11,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,17 +25,13 @@ type codexAccount struct {
 	sealed []byte
 }
 
+func (a *codexAccount) account() upstream {
+	return upstream{table: "chatgpt_accounts", id: a.id, label: "ChatGPT " + a.name}
+}
+
 // Publish the shared Codex provider once an account exists. Models stay explicit.
 const codexProvider = `INSERT INTO providers(name,base,protocol,secret)
  VALUES('ChatGPT Codex','https://chatgpt.com/backend-api/codex','codex','') ON CONFLICT DO NOTHING`
-
-func (g *gateway) skipCodex(id int, until time.Time) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	if _, err := g.db.Exec(ctx, "UPDATE chatgpt_accounts SET blocked_until=$1 WHERE id=$2", until, id); err != nil {
-		log.Print("could not pause ChatGPT account ", id)
-	}
-}
 
 // refreshAccount rotates tokens through the official CLI. A refresh token works
 // once, so runs are serialized and the result is saved even if the client left.
@@ -157,21 +152,16 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 		if err != nil {
 			log.Print("ChatGPT account unavailable ", a.id)
 			note(w, "ChatGPT %s: sign-in failed, skipped", a.name)
-			g.skipCodex(a.id, time.Now().Add(time.Minute))
+			g.pause(a.account(), time.Now().Add(time.Minute))
 			continue
 		}
-		switch resp.StatusCode {
-		case 429:
+		limit := func() time.Time {
 			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-			resp.Body.Close()
-			seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-			note(w, "ChatGPT %s: limit reached, switched", a.name)
-			g.skipCodex(a.id, codex.Blocked(detail, time.Duration(min(max(seconds, 0), 1<<31-1))*time.Second, time.Now()))
-			continue
-		case 401, 402, 403:
-			note(w, "ChatGPT %s: HTTP %d, skipped", a.name, resp.StatusCode)
-			resp.Body.Close()
-			g.skipCodex(a.id, time.Now().Add(5*time.Minute))
+			now := time.Now()
+			wait, _ := retryAfter(resp.Header.Get("Retry-After"), now)
+			return codex.Blocked(detail, wait, now)
+		}
+		if g.setAside(w, a.account(), resp, limit) {
 			continue
 		}
 		if resp.StatusCode < 300 {
@@ -185,8 +175,13 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			if failure != nil && codex.LimitReached(failure) {
 				resp.Body.Close()
 				note(w, "ChatGPT %s: limit reached, switched", a.name)
-				g.skipCodex(a.id, codex.Blocked(failure, 0, time.Now()))
+				g.pause(a.account(), codex.Blocked(failure, 0, time.Now()))
 				continue
+			}
+			if failure != nil && contextExceeded(failure) {
+				resp.Body.Close()
+				note(w, "via ChatGPT %s", a.name)
+				return failContext(w)
 			}
 			resp.Body = struct {
 				io.Reader
@@ -225,11 +220,10 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 		fail(w, 503, "No ChatGPT account available")
 		return 503
 	}
-	if wait != nil {
-		w.Header().Set("Retry-After", strconv.FormatInt(max(*wait, 1), 10))
+	if wait == nil {
+		wait = new(int64)
 	}
-	fail(w, 429, "All ChatGPT accounts are paused")
-	return 429
+	return allPaused(w, "ChatGPT accounts", *wait)
 }
 
 // The client went away; nothing more can be sent.

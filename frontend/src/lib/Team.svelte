@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import QuotaRow from "./QuotaRow.svelte";
   import TeamLimits from "./TeamLimits.svelte";
+  import KeyModels from "./KeyModels.svelte";
   import LimitField from "./LimitField.svelte";
   import { addedRows } from "./motion";
   // Everything an administrator does with people: teams, members, their roles,
@@ -22,6 +23,9 @@
     query = $state(""),
     issuing = $state<number>(),
     keyName = $state(""),
+    keyModels = $state<number[] | null>(null),
+    // The key whose model list is being edited, with the draft.
+    access = $state<{ key: number; models: number[] | null }>(),
     member = $state(""),
     role = $state("user"),
     group = $state("");
@@ -34,6 +38,7 @@
       a.name.toLowerCase().includes(query.trim().toLowerCase()),
     ),
   );
+  const models = $derived(data.models.filter((m) => m.team === team?.id));
   const keysOf = (id: number) => data.keys.filter((k) => k.account === id);
   type Account = Snapshot["accounts"][number];
 
@@ -60,6 +65,7 @@
   function startKey(a: Account) {
     issuing = a.id;
     keyName = a.name;
+    keyModels = null;
   }
 </script>
 
@@ -226,7 +232,43 @@
             >
               {k.enabled ? t("Disable") : t("Enable")}
             </button>
+            <button
+              type="button"
+              aria-expanded={access?.key === k.id}
+              onclick={() =>
+                (access =
+                  access?.key === k.id
+                    ? undefined
+                    : { key: k.id, models: k.models && [...k.models] })}
+            >
+              {t("Models")} · {k.models ? k.models.length : t("all")}
+            </button>
           </form>
+          {#if access?.key === k.id}
+            <form
+              class="row-form access"
+              onsubmit={async (e) => {
+                e.preventDefault();
+                const chosen = access?.models;
+                if (
+                  await save(
+                    "keys/" + k.id,
+                    "PATCH",
+                    chosen ? { models: chosen } : { allModels: true },
+                  )
+                )
+                  access = undefined;
+              }}
+            >
+              <KeyModels {models} bind:value={access.models} />
+              <button class="primary" disabled={access.models?.length === 0}>
+                {t("Save")}
+              </button>
+              <button type="button" onclick={() => (access = undefined)}>
+                {t("Cancel")}
+              </button>
+            </form>
+          {/if}
         </div>
       {:else}
         <p class="note">
@@ -243,6 +285,7 @@
                 name: keyName,
                 account: a.id,
                 team: team.id,
+                models: keyModels ?? undefined,
                 ...limitFrom(e.currentTarget),
               })
             )
@@ -260,7 +303,12 @@
             value={team.defaultKeyDaily}
             label={t("Requests per day")}
           />
-          <button class="primary">{t("Issue key")}</button>
+          {#if models.length > 1}
+            <KeyModels {models} bind:value={keyModels} />
+          {/if}
+          <button class="primary" disabled={keyModels?.length === 0}>
+            {t("Issue key")}
+          </button>
           <button type="button" onclick={() => (issuing = undefined)}>
             {t("Cancel")}
           </button>
@@ -303,7 +351,9 @@
                       (g) => String(g.id) === e.currentTarget.value,
                     )?.name +
                     "? " +
-                    t("Their keys move too."),
+                    t(
+                      "Their keys move too. Resources they shared stop serving the old team.",
+                    ),
                   "accounts/" + a.id,
                   { team: Number(e.currentTarget.value) },
                   String(a.team),
@@ -434,6 +484,13 @@
   }
   .key.off {
     opacity: 0.6;
+  }
+  .key > .access {
+    flex-basis: 100%;
+    padding-bottom: 12px;
+  }
+  .row-form :global(.key-models) {
+    flex: 1 1 100%;
   }
   .limit :global(input[type="number"]) {
     width: 7rem;

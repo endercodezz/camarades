@@ -133,6 +133,30 @@ func (g *gateway) offerChatGPT(w http.ResponseWriter, r *http.Request) {
 	g.connectChatGPT(w, r, action == "login", from)
 }
 
+// replaceOffer changes the key of the member's own provider offer.
+func (g *gateway) replaceOffer(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	r = r.WithContext(ctx)
+	from, ok := g.offerer(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || id < 1 {
+		fail(w, 400, "Invalid ID")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+	var v struct {
+		Secret  string
+		Consent bool
+	}
+	if decodeJSON(w, r, &v) {
+		g.replaceKey(w, r, id, input{Secret: v.Secret, Consent: v.Consent}, from.id)
+	}
+}
+
 // withdraw removes the member's own offer, approved or not.
 func (g *gateway) withdraw(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

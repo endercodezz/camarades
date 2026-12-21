@@ -15,7 +15,7 @@ func testUnlimited(t *testing.T, db *postgres.DB, call func(string, string, stri
 	t.Helper()
 	call("POST", "/admin/teams", admin, `{"name":"no limit"}`, 400)
 	call("POST", "/admin/teams", admin, `{"name":"no limit","daily":5,"unlimited":true}`, 400)
-	call("PATCH", "/admin/models/1", admin, `{"unlimited":true}`, 400)
+	call("PATCH", "/admin/accounts/1", admin, `{"unlimited":true}`, 400)
 	call("PATCH", "/admin/team/1", admin, `{"daily":5,"unlimited":true}`, 400)
 	var team, account, key struct {
 		ID       int

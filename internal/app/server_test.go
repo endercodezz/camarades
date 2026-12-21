@@ -453,6 +453,8 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	testTeamMembers(t, db, call, login, root)
 	testUnlimited(t, db, call, login, root)
+	t.Run("model access", func(t *testing.T) { testModelAccess(t, db, call, login, root) })
+	t.Run("team isolation", func(t *testing.T) { testTeamIsolation(t, db, call, login, root) })
 	t.Run("team limits", func(t *testing.T) { testTeamLimits(t, db, call, login, root) })
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db) })

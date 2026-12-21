@@ -34,6 +34,10 @@ type gateway struct {
 	active      concurrency
 	logRate     windows[int]
 	loginRate   windows[string]
+	checkRate   windows[int]
+	links       setupLinks
+	linkRate    windows[int]
+	redeemRate  windows[string]
 	proxy       netip.Prefix
 	bodyBytes   atomic.Int64
 	release     *release.Checker
@@ -102,6 +106,7 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	mux.HandleFunc("GET /me", g.me)
 	mux.HandleFunc("POST /me/providers/check", g.checkOffer)
 	mux.HandleFunc("POST /me/providers", g.offerProvider)
+	mux.HandleFunc("PATCH /me/providers/{id}", g.replaceOffer)
 	mux.HandleFunc("POST /me/chatgpt/{action}", g.offerChatGPT)
 	mux.HandleFunc("POST /me/gemini/login", g.startGemini)
 	mux.HandleFunc("DELETE /me/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {

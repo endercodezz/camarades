@@ -18,9 +18,16 @@ func (g *gateway) checkOffer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	r = r.WithContext(ctx)
-	if _, ok := g.offerer(w, r); ok {
-		g.checkProvider(w, r)
+	from, ok := g.offerer(w, r)
+	if !ok {
+		return
 	}
+	// Each check is an outgoing request to an address the member chose.
+	if !g.checkRate.allow(from.id, 10, time.Now()) {
+		fail(w, 429, "Too many checks. Try again in a minute.")
+		return
+	}
+	g.checkProvider(w, r)
 }
 
 func (g *gateway) checkProvider(w http.ResponseWriter, r *http.Request) {

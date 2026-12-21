@@ -149,7 +149,7 @@ func (g *gateway) toggleChatGPT(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Missing or unsupported setting")
 		return
 	}
-	g.change(w, r, "UPDATE chatgpt_accounts SET enabled=$1 WHERE id=$2", *v.Enabled, id)
+	g.change(w, r, "UPDATE chatgpt_accounts SET enabled=$1,"+resume+" WHERE id=$2", *v.Enabled, id)
 }
 
 func (g *gateway) deleteChatGPT(w http.ResponseWriter, r *http.Request) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Quota } from "./api";
-  import { t, locale } from "./i18n.svelte";
-  import Meter from "./Meter.svelte";
+  import { t } from "./i18n.svelte";
+  import QuotaRow from "./QuotaRow.svelte";
   import Icon from "./Icon.svelte";
   import { addedRows } from "./motion";
   type Limit = Quota & { name: string; id?: number };
@@ -11,23 +11,14 @@
 </script>
 
 {#snippet meter(q: Limit, icon: string)}
-  <div class="quota" {@attach highlight}>
-    <Icon name={icon} size={16} />
-    <b>
-      {q.name}{#if icon === "key"}
-        · {q.id}{/if}
-    </b>
-    <Meter label={q.name} max={q.daily} value={q.used} />
-    <span>
-      {q.used.toLocaleString(locale.code)} / {q.daily.toLocaleString(
-        locale.code,
-      )}
-    </span>
-    <small>
-      {Math.max(0, q.daily - q.used).toLocaleString(locale.code)}
-      {t("left")}
-    </small>
-  </div>
+  <QuotaRow
+    {@attach highlight}
+    name={q.name}
+    used={q.used}
+    daily={q.daily}
+    {icon}
+    id={icon === "key" ? q.id : undefined}
+  />
 {/snippet}
 <section class="box quotas">
   <div class="box-title">

@@ -18,7 +18,7 @@ import (
 )
 
 func TestAdminBoundary(t *testing.T) {
-	h := New(nil, Options{Admin: "admin", Master: "master"})
+	h := New(nil, Options{Master: "master"})
 	for _, path := range []string{"/admin/state", "/admin/keys", "/", "/v1/models"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -104,7 +104,7 @@ func TestGateway(t *testing.T) {
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
 	// Legacy flows below sign in administrators without a second factor.
-	h := newHandler(db, Options{Admin: "admin", Master: "master"}, false, up.Client())
+	h := newHandler(db, Options{Master: "master"}, false, up.Client())
 	handler := h
 	call := func(method, path, token, body string, status int) string {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -120,7 +120,20 @@ func TestGateway(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	create := func(kind, body string) string { return call("POST", "/admin/"+kind, "admin", body, 201) }
+	// Administrator calls use a real session. Its high ID keeps the numbered test accounts in place.
+	rootPassword, err := LocalAdmin(t.Context(), db, "root", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(t.Context(), "UPDATE accounts SET id=1000 WHERE name='root'; SELECT setval('accounts_id_seq', 1, false)"); err != nil {
+		t.Fatal(err)
+	}
+	var rootSession struct{ Token string }
+	if json.Unmarshal([]byte(call("POST", "/auth/login", "", fmt.Sprintf(`{"name":"root","password":%q}`, rootPassword), 200)), &rootSession) != nil || rootSession.Token == "" {
+		t.Fatal("administrator login failed")
+	}
+	root := rootSession.Token
+	create := func(kind, body string) string { return call("POST", "/admin/"+kind, root, body, 201) }
 	create("providers", fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret"}`, up.URL))
 	create("models", `{"name":"demo","provider":1}`)
 	passwords := map[string]string{}
@@ -148,7 +161,7 @@ func TestGateway(t *testing.T) {
 		t.Fatal("no session")
 	}
 	call("GET", "/admin/state", session.Token, "", 401)
-	testChatGPT(t, db, h, session.Token)
+	testChatGPT(t, db, h, session.Token, root)
 	var k struct{ Key string }
 	if err = json.Unmarshal([]byte(create("keys", `{"name":"dev","daily":20,"account":1}`)), &k); err != nil {
 		t.Fatal(err)
@@ -192,7 +205,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	checkRemaining(1000, 20, 1000)
 	call("POST", "/auth/logout", session.Token, "", 204)
 	call("GET", "/me", session.Token, "", 401)
-	call("PATCH", "/admin/team/1", "admin", `{"daily":5}`, 204)
+	call("PATCH", "/admin/team/1", root, `{"daily":5}`, 204)
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"bad"}`, 404)
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"demo"}`, 200)
 	g := gateway{db: db}
@@ -207,7 +220,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	wg.Wait()
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"demo"}`, 429)
-	state := call("GET", "/admin/state", "admin", "", 200)
+	state := call("GET", "/admin/state", root, "", 200)
 	if strings.Contains(state, "provider-secret") || strings.Contains(state, k.Key) {
 		t.Error("secret in response")
 	}
@@ -240,18 +253,16 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	if charged != usage.Team.Used || len(seen) == charged {
 		t.Fatal("incomplete request log")
 	}
-	call("PATCH", "/admin/team/1", "admin", `{"daily":10}`, 204)
-	call("PATCH", "/admin/models/1", "admin", `{"daily":5}`, 204)
+	call("PATCH", "/admin/team/1", root, `{"daily":10}`, 204)
+	call("PATCH", "/admin/models/1", root, `{"daily":5}`, 204)
 	call("POST", "/v1/chat/completions", k.Key, `{"model":"demo"}`, 429)
 	for i := 2; i <= 4; i++ {
+		// root already used the one-time bootstrap, so dev4 is an ordinary administrator.
+		role := "user"
 		if i == 4 {
-			passwords["dev4"], err = LocalAdmin(t.Context(), db, "dev4", false)
-			if err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			addAccount(fmt.Sprintf("dev%d", i), "user")
+			role = "admin"
 		}
+		addAccount(fmt.Sprintf("dev%d", i), role)
 		var other struct{ Key string }
 		if json.Unmarshal([]byte(create("keys", fmt.Sprintf(`{"name":"dev%d","account":%d,"daily":30}`, i, i))), &other) != nil || other.Key == "" || other.Key == k.Key {
 			t.Fatal("personal API key missing")
@@ -273,7 +284,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	change := func(name, next string) string {
 		return fmt.Sprintf(`{"currentPassword":%q,"newPassword":%q}`, passwords[name], next)
 	}
-	for _, token := range []string{"", "admin", k.Key} {
+	for _, token := range []string{"", "not-a-session", k.Key} {
 		call("POST", "/auth/password", token, change("dev", "new-test-password"), 401)
 	}
 	unrelated := login("dev3", passwords["dev3"])
@@ -293,8 +304,8 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		call("GET", tc.path, login(tc.name, "new-test-password"), "", 200)
 	}
 	call("POST", "/auth/register", "", "{}", 404)
-	call("POST", "/admin/accounts", "admin", `{"name":"dev"}`, 409)
-	call("POST", "/admin/accounts", "admin", `{"name":"other","password":"chosen-password"}`, 400)
+	call("POST", "/admin/accounts", root, `{"name":"dev"}`, 409)
+	call("POST", "/admin/accounts", root, `{"name":"other","password":"chosen-password"}`, 400)
 	call("GET", "/v1/models", unrelated, "", 401)
 	call("POST", "/auth/totp/setup", k.Key, "", 401)
 	second := login("dev3", passwords["dev3"])
@@ -318,12 +329,12 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		t.Fatal("missing backup codes")
 	}
 	call("GET", "/me", second, "", 401)
-	if !accountAccess(t, call("GET", "/admin/state", "admin", "", 200), 3).TwoFactor {
+	if !accountAccess(t, call("GET", "/admin/state", root, "", 200), 3).TwoFactor {
 		t.Fatal("enabled second factor missing from account status")
 	}
 	sign := func(c string, status int) { call("POST", "/auth/login", "", `{"name":"dev3",`+body(c)[1:], status) }
 	for _, secret := range []string{setup.Secret, recovery.Codes[0], passwords["dev3"], "password_hash", "totp_secret", "salt"} {
-		if strings.Contains(call("GET", "/admin/state", "admin", "", 200), secret) {
+		if strings.Contains(call("GET", "/admin/state", root, "", 200), secret) {
 			t.Fatal("sensitive field in snapshot")
 		}
 	}
@@ -343,7 +354,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	if strings.Contains(summary, passwords["dev"]) {
 		t.Fatal("password returned")
 	}
-	call("PATCH", "/admin/accounts/4", "admin", `{"password":"replacement-example"}`, 204)
+	call("PATCH", "/admin/accounts/4", root, `{"password":"replacement-example"}`, 204)
 	call("GET", "/admin/state", manager, "", 401)
 	if _, err := LocalAdmin(t.Context(), db, "dev3", true); err == nil {
 		t.Fatal("promoted user")
@@ -358,17 +369,20 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	call("GET", "/admin/state", old, "", 401)
 	manager = login("dev4", restored)
+	// From here on the recovered administrator is the only active one.
+	call("PATCH", "/admin/accounts/1000", manager, `{"enabled":false}`, 204)
+	root = manager
 	call("PATCH", "/admin/accounts/4", manager, `{"enabled":false}`, 409)
 	call("GET", "/admin/state", manager, "", 200)
 	testAccountAccess(t, db, call, func() string { return login("dev", passwords["dev"]) }, manager, k.Key)
-	call("PATCH", "/admin/accounts/1", "admin", `{"enabled":false}`, 204)
+	call("PATCH", "/admin/accounts/1", root, `{"enabled":false}`, 204)
 	call("POST", "/admin/accounts/1/unlock", manager, "", 204)
 	call("GET", "/v1/models", k.Key, "", 401)
-	call("PATCH", "/admin/keys/1", "admin", `{"enabled":false}`, 204)
+	call("PATCH", "/admin/keys/1", root, `{"enabled":false}`, 204)
 	call("GET", "/v1/models", k.Key, "", 401)
-	call("PATCH", "/admin/team/1", "admin", `{"daily":100}`, 204)
-	testCodexRoute(t, db, call)
-	testAnthropicRoute(t, db, call)
+	call("PATCH", "/admin/team/1", root, `{"daily":100}`, 204)
+	testCodexRoute(t, db, call, root)
+	testAnthropicRoute(t, db, call, root)
 	testRequestLog(t, db)
 	if _, err := db.Exec(t.Context(), `INSERT INTO requests(member,model,endpoint,started) VALUES(1,'old','/responses',now()-interval '31 days');
  INSERT INTO sessions(account,digest,expires) VALUES(1,'old',now()-interval '1 hour')`); err != nil {
@@ -380,16 +394,15 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		t.Fatal("retention", err)
 	}
 	addAccount("other-admin", "admin")
-	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db, h) })
+	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db) })
 
 	// The production handler opens the panel to an administrator session only after 2FA.
 	addAccount("guarded", "admin")
-	handler = newHandler(db, Options{Admin: "admin", Master: "master"}, true, up.Client())
+	handler = newHandler(db, Options{Master: "master"}, true, up.Client())
 	guarded := login("guarded", passwords["guarded"])
 	if !strings.Contains(call("GET", "/admin/state", guarded, "", 403), "Two-factor authentication required") {
 		t.Error("missing 2FA requirement message")
 	}
-	call("GET", "/admin/state", "admin", "", 200)
 	call("GET", "/admin/state", login("dev2", "new-test-password"), "", 401)
 	var factor struct{ Secret string }
 	if json.Unmarshal([]byte(call("POST", "/auth/totp/setup", guarded, "", 200)), &factor) != nil || factor.Secret == "" {
@@ -401,8 +414,9 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	call("POST", "/auth/totp/enable", guarded, fmt.Sprintf(`{"password":%q,"code":%q}`, passwords["guarded"], enable), 200)
 	call("GET", "/admin/state", guarded, "", 200)
-	testSessionIdle(t, db, call, guarded)
+	// Offers need the live 2FA session that testSessionIdle expires.
 	testOffers(t, call, login, up.URL, guarded)
+	testSessionIdle(t, db, call, guarded)
 }
 
 // Members offer provider keys; only approved offers route requests.
@@ -412,11 +426,11 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 		ID       int
 		Password string
 	}
-	if json.Unmarshal([]byte(call("POST", "/admin/accounts", "admin", `{"name":"sharer"}`, 201)), &account) != nil || account.ID == 0 {
+	if json.Unmarshal([]byte(call("POST", "/admin/accounts", admin, `{"name":"sharer"}`, 201)), &account) != nil || account.ID == 0 {
 		t.Fatal("account not created")
 	}
 	var key struct{ Key string }
-	if json.Unmarshal([]byte(call("POST", "/admin/keys", "admin", fmt.Sprintf(`{"name":"sharer","account":%d,"daily":30}`, account.ID), 201)), &key) != nil || key.Key == "" {
+	if json.Unmarshal([]byte(call("POST", "/admin/keys", admin, fmt.Sprintf(`{"name":"sharer","account":%d,"daily":30}`, account.ID), 201)), &key) != nil || key.Key == "" {
 		t.Fatal("key not issued")
 	}
 	member := login("sharer", account.Password)
@@ -435,15 +449,15 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 	}
 	chat := func(status int) { call("POST", "/v1/chat/completions", key.Key, `{"model":"offered"}`, status) }
 	chat(404)
-	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), "admin", "", 204)
-	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), "admin", "", 404)
+	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), admin, "", 204)
+	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), admin, "", 404)
 	chat(200)
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 204)
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 404)
 	chat(404)
 	var rejected, again struct{ ID int }
 	_ = json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("rejected", "reused", true), 201)), &rejected)
-	call("POST", fmt.Sprintf("/admin/providers/%d/reject", rejected.ID), "admin", "", 204)
+	call("POST", fmt.Sprintf("/admin/providers/%d/reject", rejected.ID), admin, "", 204)
 	_ = json.Unmarshal([]byte(call("POST", "/me/providers", member, offer("again", "reused", true), 201)), &again)
 	call("DELETE", fmt.Sprintf("/me/providers/%d", rejected.ID), member, "", 204)
 	call("DELETE", fmt.Sprintf("/me/providers/%d", again.ID), member, "", 204)

@@ -28,34 +28,48 @@ type quota string
 func (q quota) Error() string        { return string(q) }
 func (q quota) Is(target error) bool { return target == exhausted }
 
+// counter is one daily request limit. The counter restarts on a new UTC day
+// and is charged only while it stays under the limit.
+type counter struct {
+	query  string
+	reason quota
+}
+
+// newCounter charges the rows of table matched by scope and returns their team.
+func newCounter(table, team, scope string, reason quota) counter {
+	return counter{"UPDATE " + table + " SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date WHERE " +
+		scope + " AND (day<>current_date OR used<daily) RETURNING " + team, reason}
+}
+
+func (c counter) charge(ctx context.Context, tx pgx.Tx, args ...any) (int, error) {
+	var team int
+	err := tx.QueryRow(ctx, c.query, args...).Scan(&team)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, c.reason
+	}
+	return team, err
+}
+
+var (
+	keyQuota = newCounter("api_keys", "team_id",
+		"id=$1 AND enabled AND (account IS NULL OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=api_keys.account AND a.enabled))", "Key daily limit reached")
+	teamQuota  = newCounter("team", "id", "id=$1", "Team daily limit reached")
+	modelQuota = newCounter("models", "team_id", "team_id=$1 AND name=$2 AND enabled", "Model daily limit reached")
+)
+
 // All three counters and the audit row commit together. Never hold locks during inference.
 func (g *gateway) reserve(ctx context.Context, id int, model, path string) (int64, error) {
 	var event int64
-	var team int
 	err := g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `UPDATE api_keys SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
- WHERE id=$1 AND enabled AND (account IS NULL OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=api_keys.account AND a.enabled)) AND (day<>current_date OR used<daily) RETURNING team_id`, id).Scan(&team)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return quota("Key daily limit reached")
-		}
+		team, err := keyQuota.charge(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE team SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
- WHERE id=$1 AND (day<>current_date OR used<daily)`, team)
-		if err != nil {
+		if _, err = teamQuota.charge(ctx, tx, team); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return quota("Team daily limit reached")
-		}
-		tag, err = tx.Exec(ctx, `UPDATE models SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date
-WHERE team_id=$1 AND name=$2 AND enabled AND (day<>current_date OR used<daily)`, team, model)
-		if err != nil {
+		if _, err = modelQuota.charge(ctx, tx, team, model); err != nil {
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return quota("Model daily limit reached")
 		}
 		return tx.QueryRow(ctx, "INSERT INTO requests(member,model,endpoint) VALUES($1,$2,$3) RETURNING id", id, model, path).Scan(&event)
 	})
@@ -190,7 +204,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Invalid request")
 		return
 	}
-	token, err := g.vault.Open(nil, nil, sealed, []byte(protocol+" "+base))
+	token, err := g.vault.Open(nil, nil, sealed, providerContext(protocol, base))
 	if err != nil {
 		fail(w, 503, "Provider credentials unavailable")
 		return

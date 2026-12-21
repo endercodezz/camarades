@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member string) {
+func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member, admin string) {
 	t.Helper()
 	const cache = `{"tokens":{"id_token":"example","refresh_token":"fake-refresh","access_token":"fake-access","account_id":"sample"}}`
 	const payload = `{"name":"Work","auth":` + cache + `}`
@@ -56,7 +56,7 @@ func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member str
 		t.Fatal("unsafe or missing admin status")
 	}
 	r = httptest.NewRequest("DELETE", "/admin/chatgpt/1", nil)
-	r.Header.Set("Authorization", "Bearer admin")
+	r.Header.Set("Authorization", "Bearer "+admin)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	if w.Code != 204 {

@@ -1,4 +1,21 @@
 const ru = {
+  "Privacy and cookies": "Конфиденциальность и cookies",
+  "Terms of use": "Условия использования",
+  "Camarades uses no cookies. Your browser saves the language, theme and notice dismissal. The dashboard token stays in memory until you sign out or reload.":
+    "Camarades не использует cookies. В браузере остаются язык, тема и отметка о закрытии этого уведомления. Токен панели хранится в памяти до выхода или перезагрузки страницы.",
+  "The server stores accounts, password hashes, session records and encrypted secrets. The 30-day log includes key ID, model, route, time, duration, status, quota charge and error reason. It excludes prompts and responses.":
+    "Сервер хранит учётные записи, хеши паролей, данные сеансов и зашифрованные секреты. В журнале за 30 дней видны идентификатор ключа, модель, маршрут, время, длительность, статус, списание квоты и причина ошибки. Тексты запросов и ответов в журнал не попадают.",
+  "Model providers receive your request, including any history sent by your client. Ask your administrator about provider retention and backup schedules.":
+    "Провайдер модели получает содержимое запроса, включая историю, отправленную клиентом. Уточните у администратора условия хранения у провайдера и сроки хранения резервных копий.",
+  "Your team administrator grants access. Use only your own key, respect quotas and provider rules, and send only data you may share with the provider.":
+    "Доступ выдаёт администратор команды. Используйте только свой ключ, соблюдайте квоты и правила провайдера. Передавайте только данные, которыми вправе делиться с провайдером.",
+  "If your key is exposed, contact the administrator immediately to disable it. Verify model answers before using them.":
+    "Если ключ раскрыт, сразу сообщите администратору для его отключения. Проверяйте ответы модели перед использованием.",
+  "This is a template. The server administrator is responsible for compliance with local laws.":
+    "Это шаблон. Администратор сервера отвечает за соответствие законам своей юрисдикции.",
+  "Your browser remembers language, theme and notice dismissal. No cookies are used.":
+    "Браузер запоминает язык, тему и закрытие уведомления. Cookies не используются.",
+  "Got it": "Понятно",
   "After approval your account serves your team. When it reaches its limit, requests move to the next account.":
     "После одобрения аккаунт обслуживает вашу команду. Когда его лимит исчерпан, запросы переходят к следующему аккаунту.",
   "After approval, requests from your team to these models use your key and are billed to your provider account. Nobody, including administrators, can see the key. Make sure the provider’s terms allow team use.":
@@ -10,7 +27,6 @@ const ru = {
   "Awaiting approval": "Ждёт одобрения",
   "ChatGPT account": "Аккаунт ChatGPT",
   Details: "Подробности",
-  "HTTPS base URL": "Базовый HTTPS URL",
   "I agree that my team will use this key at my expense.":
     "Я согласен, что команда будет пользоваться этим ключом за мой счёт.",
   "I understand the account may be banned and agree to share it with my team.":
@@ -24,7 +40,6 @@ const ru = {
     "Предложите команде свой ключ провайдера или аккаунт ChatGPT. Администратор одобряет каждое предложение, прежде чем им смогут пользоваться другие. Отозвать его можно в любой момент.",
   "Offered by": "Предложил",
   "Offers awaiting approval": "Предложения ждут одобрения",
-  "Provider key": "Ключ провайдера",
   Reject: "Отклонить",
   Rejected: "Отклонено",
   "Share access": "Поделиться доступом",
@@ -216,7 +231,6 @@ const ru = {
   "Upstream ID (optional)": "ID у провайдера (необязательно)",
   "Create accounts in Settings before issuing keys.":
     "Сначала создайте учётные записи в настройках.",
-  "Team limits": "Лимиты команд",
   "Gateway sign-in": "Вход в Camarades",
   "Key name": "Имя ключа",
   Overview: "Обзор",
@@ -298,7 +312,7 @@ const ru = {
   ms: "мс",
   "No requests yet. Activity will appear here when a client uses a model.":
     "Запросов пока нет. Они появятся здесь после первого обращения к модели.",
-  "Admin token required": "Требуются права администратора",
+  "Administrator sign-in required": "Войдите как администратор",
   "Invalid JSON": "Некорректный JSON",
   "Name required (max 160 bytes)": "Укажите имя до 160 байт",
   "Check HTTPS base URL, protocol and provider key":

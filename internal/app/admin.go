@@ -48,6 +48,15 @@ func validBase(base string) bool {
 	return err == nil && len(base) <= 512 && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(base, "?#") && !strings.Contains(u.Path, "..")
 }
 
+// validProvider checks the provider fields shared by administrators and member offers.
+func validProvider(base, protocol, secret string) bool {
+	return validBase(base) && (protocol == "openai" || protocol == "anthropic") &&
+		secret != "" && len(secret) <= 4096 && !strings.ContainsAny(secret, " \r\n\t")
+}
+
+// providerContext binds a sealed key to its endpoint so it cannot be reused for another one.
+func providerContext(protocol, base string) []byte { return []byte(protocol + " " + base) }
+
 var modelID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$")
 
 func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
@@ -77,11 +86,11 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 		}
 		err = g.db.QueryRow(ctx, "INSERT INTO team(name,daily) VALUES($1,$2) RETURNING id", v.Name, *v.Daily).Scan(&id)
 	case "providers":
-		if !validBase(v.Base) || (v.Protocol != "openai" && v.Protocol != "anthropic") || v.Secret == "" || strings.ContainsAny(v.Secret, " \r\n\t") {
+		if !validProvider(v.Base, v.Protocol, v.Secret) {
 			fail(w, 400, "Check HTTPS base URL, protocol and provider key")
 			return
 		}
-		sealed := g.vault.Seal(nil, nil, []byte(v.Secret), []byte(v.Protocol+" "+v.Base))
+		sealed := g.vault.Seal(nil, nil, []byte(v.Secret), providerContext(v.Protocol, v.Base))
 		err = g.db.QueryRow(ctx, "INSERT INTO providers(name,base,protocol,secret) VALUES($1,$2,$3,$4) RETURNING id", v.Name, v.Base, v.Protocol, sealed).Scan(&id)
 	case "models":
 		if !modelID.MatchString(v.Name) || v.Provider <= 0 || (v.Upstream != "" && !modelID.MatchString(v.Upstream)) || (v.Daily != nil && *v.Daily <= 0) {

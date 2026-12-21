@@ -8,7 +8,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
@@ -46,8 +45,8 @@ func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 
 // Options configure the gateway handler.
 type Options struct {
-	// Admin is the static bearer token; empty disables it.
-	Admin, Master string
+	// Master encrypts provider keys and TOTP secrets.
+	Master string
 	// UI is the panel directory; empty disables the panel.
 	UI      string
 	Proxy   netip.Prefix
@@ -65,7 +64,7 @@ func New(db *postgres.DB, o Options) http.Handler {
 // newHandler builds the gateway. Production handlers require 2FA for
 // administrator sessions and the strict login rate; tests may relax both.
 func newHandler(db *postgres.DB, o Options, production bool, client *http.Client) http.Handler {
-	admin, ui := o.Admin, o.UI
+	ui := o.UI
 	block, err := aes.NewCipher(digest(o.Master))
 	if err != nil {
 		panic(err)
@@ -119,16 +118,14 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	api.HandleFunc("PATCH /admin/{kind}/{id}", g.update)
 	api.HandleFunc("DELETE /admin/{kind}/{id}", g.remove)
 	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
-		if admin == "" || subtle.ConstantTimeCompare(digest(r.Header.Get("Authorization")), digest("Bearer "+admin)) != 1 {
-			allowed, factor := g.sessionAdmin(r)
-			if !allowed {
-				fail(w, 401, "Admin token required")
-				return
-			}
-			if g.requireFactor && !factor {
-				fail(w, 403, "Two-factor authentication required")
-				return
-			}
+		allowed, factor := g.sessionAdmin(r)
+		if !allowed {
+			fail(w, 401, "Administrator sign-in required")
+			return
+		}
+		if g.requireFactor && !factor {
+			fail(w, 403, "Two-factor authentication required")
+			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/admin/chatgpt/") {
 			r.Body = http.MaxBytesReader(w, r.Body, codex.MaxFile+1024)

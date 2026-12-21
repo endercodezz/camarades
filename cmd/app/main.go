@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -47,12 +46,9 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	enabled := true
-	if raw, ok := os.LookupEnv("ADMIN_TOKEN_ENABLED"); ok {
-		enabled, err = strconv.ParseBool(raw)
-		if err != nil {
-			log.Fatal("invalid ADMIN_TOKEN_ENABLED")
-		}
+	// The static ADMIN_TOKEN was removed: administrators sign in with a password and 2FA.
+	if on, _ := strconv.ParseBool(os.Getenv("ADMIN_TOKEN_ENABLED")); on {
+		log.Print("ADMIN_TOKEN_ENABLED is ignored: the static admin token was removed. Use an administrator account.")
 	}
 	var proxy netip.Prefix
 	if raw := os.Getenv("TRUSTED_PROXY"); raw != "" {
@@ -62,10 +58,6 @@ func main() {
 		}
 	}
 	if len(os.Args) == 2 && os.Args[1] == "doctor" {
-		host, _, _ := net.SplitHostPort(addr)
-		if enabled && !net.ParseIP(host).IsLoopback() {
-			fmt.Fprintln(os.Stderr, "Warning: ADMIN_TOKEN enabled on a non-loopback listener. Disable it for public hosting.")
-		}
 		check, cancel := context.WithTimeout(ctx, 10*time.Second)
 		steps, err := app.Doctor(check, db)
 		cancel()
@@ -92,10 +84,6 @@ func main() {
 		fmt.Println(password)
 		return
 	}
-	admin := ""
-	if enabled {
-		admin = secret("ADMIN_TOKEN")
-	}
 	go app.Cleanup(ctx, db)
 	check := true
 	if raw, ok := os.LookupEnv("UPDATE_CHECK"); ok && raw != "" {
@@ -121,7 +109,7 @@ func main() {
 		}
 		private = append(private, network.Masked())
 	}
-	handler := app.New(db, app.Options{Admin: admin, Master: secret("MASTER_KEY"), UI: os.Getenv("UI_DIR"), Proxy: proxy, Updates: updates, PrivateProviders: private})
+	handler := app.New(db, app.Options{Master: secret("MASTER_KEY"), UI: os.Getenv("UI_DIR"), Proxy: proxy, Updates: updates, PrivateProviders: private})
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, WriteTimeout: 11 * time.Minute, MaxHeaderBytes: 32768}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()

@@ -1,4 +1,98 @@
 const ru = {
+  "Google sign-in complete. You can close this tab and return to the panel.":
+    "Вход через Google завершён. Можно закрыть эту вкладку и вернуться в панель.",
+  "Your API key":
+    "Ваш API-ключ",
+  "The key you saved when it was issued. It is not stored in the browser.":
+    "Ключ, который вы сохранили при выпуске. Браузер его не запоминает.",
+  "New command":
+    "Новая команда",
+  "Connect OpenCode":
+    "Подключить OpenCode",
+  "Operating system":
+    "Операционная система",
+  "This command has expired. Create a new one.":
+    "Срок действия команды истёк. Создайте новую.",
+  "Run this command, then start opencode":
+    "Выполните команду, затем запустите opencode",
+  "Works once, until":
+    "Сработает один раз, до",
+  "Models in OpenCode":
+    "Моделей в OpenCode",
+  "It adds Camarades to your OpenCode configuration, keeps your settings and saves a copy of the file first. Run a new command later to update the model list.":
+    "Команда добавит Camarades в конфигурацию OpenCode, сохранит ваши настройки и сначала сделает копию файла. Чтобы обновить список моделей, выполните новую команду.",
+  "Set up manually":
+    "Настроить вручную",
+  "Create this file with a text editor and put only your key in it:":
+    "Создайте файл в текстовом редакторе и запишите в него только ключ:",
+  "Add this block to the OpenCode configuration. If the file exists, merge the provider section:":
+    "Добавьте этот блок в конфигурацию OpenCode. Если файл уже есть, дополните раздел provider:",
+  "Start opencode and pick a model with /models.":
+    "Запустите opencode и выберите модель командой /models.",
+  "Disconnect OpenCode":
+    "Отключить OpenCode",
+  "Removes only Camarades from the configuration":
+    "Удаляет из конфигурации только Camarades",
+  "One command connects OpenCode to all models of your key.":
+    "Одна команда подключает OpenCode ко всем моделям вашего ключа.",
+  "Other clients":
+    "Другие клиенты",
+  "Any client of the OpenAI or Anthropic API works with this address and your key.":
+    "С этим адресом и вашим ключом работает любой клиент API OpenAI или Anthropic.",
+  "Models of the key":
+    "Модели ключа",
+  "All models of the team, including new ones":
+    "Все модели команды, включая новые",
+  "Select at least one model.":
+    "Выберите хотя бы одну модель.",
+  "New provider key":
+    "Новый ключ провайдера",
+  "Replace key":
+    "Заменить ключ",
+  "Connect OpenCode with this key: run the command yourself or send it to the member. It works once.":
+    "Подключите OpenCode с этим ключом: выполните команду сами или отправьте её участнику. Она срабатывает один раз.",
+  "Unsaved changes":
+    "Есть несохранённые изменения",
+  "Spread members over these keys":
+    "Распределять участников по этим ключам",
+  "Each personal key keeps its provider key, and the others stay its backups. Use it for keys of one service with separate limits.":
+    "За каждым личным ключом закрепляется свой ключ провайдера, остальные служат резервом. Подходит для ключей одного сервиса с отдельными лимитами.",
+  "No working provider":
+    "Нет рабочего провайдера",
+  "Key refused":
+    "Ключ отклонён",
+  "End pause":
+    "Снять паузу",
+  "The owner moved to another team, so this key no longer serves the old one.":
+    "Владелец перешёл в другую команду, прежнюю этот ключ больше не обслуживает.",
+  "The owner moved to another team, so this account no longer serves the old one.":
+    "Владелец перешёл в другую команду, прежнюю этот аккаунт больше не обслуживает.",
+  "Not used: you moved to another team":
+    "Не используется: вы перешли в другую команду",
+  "Their keys move too. Resources they shared stop serving the old team.":
+    "Ключи участника перейдут вместе с ним. Ресурсы, которыми он поделился, перестанут обслуживать прежнюю команду.",
+  "Needs attention":
+    "Требует внимания",
+  "the provider refused the key":
+    "провайдер отклонил ключ",
+  "the model has no working provider":
+    "у модели нет рабочего провайдера",
+  "the key has no models":
+    "у ключа нет доступных моделей",
+  "the owner moved to another team":
+    "владелец перешёл в другую команду",
+  "paused until":
+    "пауза до",
+  "all":
+    "все",
+  "This key has no available models yet":
+    "У этого ключа пока нет доступных моделей",
+  "Too many checks. Try again in a minute.":
+    "Слишком много проверок. Повторите через минуту.",
+  "Select models of the key's team":
+    "Выберите модели команды этого ключа",
+  "Only teams, models and API keys can be unlimited":
+    "Безлимитными бывают только команды, модели и API-ключи",
   "Ask for an account": "Попросите аккаунт",
   "Your team administrator creates it and gives you a one-time password.":
     "Администратор команды создаст его и выдаст одноразовый пароль.",
@@ -55,10 +149,7 @@ const ru = {
   "No keys in this team.": "В этой команде пока нет ключей.",
   "The new member gets a one-time random password.":
     "Новый участник получит одноразовый случайный пароль.",
-  "Their keys move too.": "Его ключи тоже перейдут.",
   "To do": "Не сделано",
-  "Use the key you saved when it was issued. Camarades cannot show it again.":
-    "Используйте ключ, который вы сохранили при выдаче. Camarades не может показать его повторно.",
   "You have no API key yet. Ask your administrator to issue one.":
     "У вас пока нет API-ключа. Попросите администратора выпустить его.",
   "You’ll see the new password once.": "Новый пароль будет показан один раз.",
@@ -93,8 +184,6 @@ const ru = {
   "Awaiting approval": "Ждёт одобрения",
   "ChatGPT account": "Аккаунт ChatGPT",
   Details: "Подробности",
-  "I agree that my team will use this key at my expense.":
-    "Я согласен, что команда будет пользоваться этим ключом за мой счёт.",
   "I understand the account may be banned and agree to share it with my team.":
     "Я понимаю, что аккаунт могут заблокировать, и соглашаюсь поделиться им с командой.",
   "Members offered provider keys or accounts. Check the destination before approving.":
@@ -120,8 +209,6 @@ const ru = {
   "Start over": "Начать заново",
   "Complete sign-in within 10 minutes in this browser. Keep this tab open.":
     "Завершите вход в этом браузере в течение 10 минут. Оставьте эту вкладку открытой.",
-  "Google sign-in complete. You can close this tab and return to the panel.":
-    "Вход через Google завершён. Можно закрыть эту вкладку и вернуться в панель.",
   "No Gemini account available": "Нет доступных аккаунтов Gemini",
   "All Gemini accounts are paused": "Все аккаунты Gemini на паузе до сброса лимитов",
   "Invalid Gemini model": "Проверьте ID модели Gemini",
@@ -393,7 +480,6 @@ const ru = {
   "Daily limit for": "Суточный лимит для",
   Save: "Сохранить",
   Disabled: "Отключено",
-  "Provider off": "Провайдер отключён",
   Enabled: "Включено",
   Disable: "Отключить",
   Enable: "Включить",
@@ -422,8 +508,6 @@ const ru = {
   "Invalid ID or daily limit": "Проверьте ID и суточный лимит",
   "Set a positive daily request limit or choose unlimited":
     "Укажите положительный суточный лимит или выберите «Без лимита»",
-  "Only teams and API keys can be unlimited":
-    "Без лимита могут быть только команды и API-ключи",
   "Missing or unsupported setting": "Проверьте параметр",
   "Resource not found": "Ресурс не найден",
   "Server busy": "Сервер занят",

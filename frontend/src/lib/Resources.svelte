@@ -3,14 +3,17 @@
   import { t } from "./i18n.svelte";
   import type { Snapshot } from "./api";
   import Icon from "./Icon.svelte";
+  import ModelDiscovery from "./ModelDiscovery.svelte";
   import ProviderFields from "./ProviderFields.svelte";
   import { addedRows } from "./motion";
   const highlight = addedRows();
   let {
+    token,
     data,
     kind,
     save,
   }: {
+    token: string;
     data: Snapshot;
     kind: "providers" | "models";
     save: (path: string, method: string, body?: object) => Promise<boolean>;
@@ -23,6 +26,7 @@
     daily = $state(100),
     upstream = $state(""),
     team = $state(1);
+  const selected = $derived(data.providers.find((p) => p.id === provider));
   async function add(e: SubmitEvent) {
     e.preventDefault();
     const payload =
@@ -50,10 +54,14 @@
       />
     </label>
     {#if kind === "providers"}
-      <ProviderFields bind:protocol bind:base bind:secret />
+      <ProviderFields {token} bind:protocol bind:base bind:secret />
     {:else if kind === "models"}
       <label>
-        {t("Provider")}<select required bind:value={provider}>
+        {t("Provider")}<select
+          required
+          bind:value={provider}
+          onchange={() => (upstream = "")}
+        >
           <option disabled value={undefined}>
             {t("Select provider")}
           </option>{#each data.providers as p}<option value={p.id}>
@@ -64,6 +72,18 @@
       <label>
         {t("Upstream ID (optional)")}<input bind:value={upstream} />
       </label>
+      {#if selected?.protocol === "openai" && selected.enabled && selected.status === "approved" && !selected.owner}
+        {#key provider}
+          <ModelDiscovery
+            {token}
+            path={"providers/" + provider + "/models"}
+            pick={(id) => {
+              upstream = id;
+              if (!name) name = id;
+            }}
+          />
+        {/key}
+      {/if}
       <label>
         {t("Team")}<select bind:value={team}>
           {#each data.teams as g}<option value={g.id}>{g.name}</option>{/each}

@@ -96,10 +96,31 @@ func TestGateway(t *testing.T) {
 	defer db.Close()
 	t.Run("doctor", func(t *testing.T) { testDoctor(t, db) })
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer provider-secret" || r.Header.Get("Cookie") != "" || r.URL.Path != "/v1/chat/completions" {
+		if r.Header.Get("Authorization") != "Bearer provider-secret" || r.Header.Get("Cookie") != "" || r.Header.Get("Anthropic-Beta") != "" {
 			t.Error("credential or path isolation")
 		}
-		fmt.Fprint(w, `{"ok":true}`)
+		switch r.URL.Path {
+		case "/v1/models":
+			if r.Method != "GET" {
+				t.Error("expected model lookup")
+			}
+			fmt.Fprint(w, `{"data":[{"id":"offered"}]}`)
+		case "/v1/embeddings":
+			fmt.Fprint(w, `{"data":[{"embedding":[0.5]}]}`)
+		case "/v1/chat/completions":
+			var body struct{ Stream bool }
+			if json.NewDecoder(r.Body).Decode(&body) != nil {
+				t.Error("invalid chat request")
+			}
+			if body.Stream {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {}\n\ndata: [DONE]\n\n")
+				return
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			t.Error("unexpected provider path")
+		}
 	}))
 	defer up.Close()
 	// Trust only this ephemeral TLS certificate in the test process.
@@ -441,6 +462,14 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 		t.Fatal("key not issued")
 	}
 	member := login("sharer", account.Password)
+	check := fmt.Sprintf(`{"base":"%s/v1/","secret":"provider-secret"}`, upstream)
+	call("POST", "/admin/providers/check", member, check, 401)
+	call("POST", "/me/providers/check", admin, check, 401)
+	for path, session := range map[string]string{"/me/providers/check": member, "/admin/providers/check": admin, "/admin/providers/1/models": admin} {
+		if strings.TrimSpace(call("POST", path, session, check, 200)) != `["offered"]` {
+			t.Error("unexpected model list")
+		}
+	}
 	offer := func(name, model string, consent bool) string {
 		return fmt.Sprintf(`{"name":%q,"base":"%s/v1","protocol":"openai","secret":"provider-secret","models":[%q],"consent":%t}`, name, upstream, model, consent)
 	}
@@ -458,7 +487,16 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 	chat(404)
 	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), admin, "", 204)
 	call("POST", fmt.Sprintf("/admin/providers/%d/approve", created.ID), admin, "", 404)
-	chat(200)
+	call("POST", fmt.Sprintf("/admin/providers/%d/models", created.ID), admin, "", 404)
+	if !strings.Contains(call("POST", "/v1/chat/completions", key.Key, `{"model":"offered","messages":[]}`, 200), "ok") {
+		t.Error("missing chat response")
+	}
+	if !strings.Contains(call("POST", "/v1/chat/completions", key.Key, `{"model":"offered","messages":[],"stream":true}`, 200), "data: [DONE]") {
+		t.Error("incomplete SSE")
+	}
+	if !strings.Contains(call("POST", "/v1/embeddings", key.Key, `{"model":"offered","input":"test"}`, 200), "0.5") {
+		t.Error("missing embedding")
+	}
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 204)
 	call("DELETE", fmt.Sprintf("/me/providers/%d", created.ID), member, "", 404)
 	chat(404)

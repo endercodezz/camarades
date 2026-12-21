@@ -144,13 +144,14 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	var base, upstream string
 	var sealed []byte
-	var team int
+	var team, provider int
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,''),m.team_id
+	_, openCode := openCodePaths[path]
+	err = g.db.QueryRow(ctx, `SELECT p.id,p.protocol,base,secret,coalesce(m.upstream,''),m.team_id
  FROM live_providers p JOIN models m ON p.id=m.provider
- WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol IN ('anthropic','gemini') AND $5))
- AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream, &team)
+ WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol IN ('anthropic','gemini') AND $5) OR (p.protocol='opencode' AND $6))
+ AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions", openCode).Scan(&provider, &protocol, &base, &sealed, &upstream, &team)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
@@ -209,6 +210,16 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayCodex(w, r, base, body, reply) })
+		return
+	}
+	if protocol == "opencode" {
+		// Re-encode the envelope so duplicate keys cannot select another upstream model.
+		if body, err = json.Marshal(payload); err != nil {
+			fail(w, 400, "Invalid request")
+			return
+		}
+		route := openCodeRoute{provider: provider, base: base, path: path, team: team, key: id}
+		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayOpenCode(w, r, route, body) })
 		return
 	}
 	// Anthropic models also answer Chat Completions clients through translation.

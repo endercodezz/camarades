@@ -6,6 +6,8 @@ export type Provider = Item & {
   status: OfferStatus;
   owner: string | null;
   consented: string | null;
+  // An OpenCode account waits until then after reaching a limit.
+  paused: string | null;
 };
 export type Model = Item &
   Quota & {

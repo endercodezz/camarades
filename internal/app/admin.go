@@ -55,7 +55,7 @@ func validBase(base string) bool {
 
 // validProvider checks the provider fields shared by administrators and member offers.
 func validProvider(base, protocol, secret string) bool {
-	return validBase(base) && (protocol == "openai" || protocol == "anthropic") &&
+	return validBase(base) && (protocol == "openai" || protocol == "anthropic" || protocol == "opencode") &&
 		secret != "" && len(secret) <= 4096 && !strings.ContainsAny(secret, " \r\n\t")
 }
 

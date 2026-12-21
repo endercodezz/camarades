@@ -418,6 +418,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("PATCH", "/admin/team/1", root, `{"daily":100}`, 204)
 	testCodexRoute(t, db, call, root)
 	testAnthropicRoute(t, db, call, root)
+	testOpenCodeRoute(t, db, call, root)
 	testRequestLog(t, db)
 	if _, err := db.Exec(t.Context(), `INSERT INTO requests(member,model,endpoint,started) VALUES(1,'old','/responses',now()-interval '31 days');
  INSERT INTO sessions(account,digest,expires) VALUES(1,'old',now()-interval '1 hour')`); err != nil {

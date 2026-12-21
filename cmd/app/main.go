@@ -19,14 +19,22 @@ import (
 	"time"
 )
 
+// setting reads an optional value from the environment or the secrets volume.
+func setting(name string) string {
+	if s := os.Getenv(name); s != "" {
+		return s
+	}
+	b, err := os.ReadFile("/run/camarades/" + name)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Print("cannot read ", name)
+	}
+	return strings.TrimSpace(string(b))
+}
+
 func secret(name string) string {
-	s := os.Getenv(name)
+	s := setting(name)
 	if s == "" {
-		b, err := os.ReadFile("/run/camarades/" + name)
-		if err != nil {
-			log.Fatal("missing ", name)
-		}
-		s = strings.TrimSpace(string(b))
+		log.Fatal("missing ", name)
 	}
 	if len(s) < 24 {
 		log.Fatal("secret too short: ", name)
@@ -85,6 +93,7 @@ func main() {
 		fmt.Println(password)
 		return
 	}
+	codex.Clean()
 	go app.Cleanup(ctx, db)
 	check := true
 	if raw, ok := os.LookupEnv("UPDATE_CHECK"); ok && raw != "" {
@@ -93,7 +102,6 @@ func main() {
 			log.Fatal("invalid UPDATE_CHECK")
 		}
 	}
-	codex.Clean()
 	repo := ""
 	if check {
 		repo = release.Repository(os.Getenv("UPDATE_REPOSITORY"))
@@ -113,7 +121,7 @@ func main() {
 	}
 	google := app.GoogleOAuth{
 		ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
-		ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
+		ClientSecret: setting("GOOGLE_CLIENT_SECRET"),
 		RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
 	}
 	handler := app.New(db, app.Options{Master: secret("MASTER_KEY"), UI: os.Getenv("UI_DIR"), Proxy: proxy, Updates: updates, PrivateProviders: private, Google: google})

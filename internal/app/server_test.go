@@ -395,6 +395,11 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	}
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db) })
+	// Either dev4 or other-admin survives the race, so continue as root again.
+	if _, err := db.Exec(t.Context(), "UPDATE accounts SET enabled=true WHERE name='root'"); err != nil {
+		t.Fatal(err)
+	}
+	root = login("root", rootPassword)
 
 	// The production handler opens the panel to an administrator session only after 2FA.
 	addAccount("guarded", "admin")

@@ -137,6 +137,24 @@ func blocks(raw json.RawMessage, assistant bool) ([]any, error) {
 	return out, nil
 }
 
+// cached marks the end of a prefix worth keeping between requests.
+func cached(block any) any {
+	out := map[string]any{"cache_control": map[string]string{"type": "ephemeral"}}
+	switch b := block.(type) {
+	case map[string]string:
+		for k, v := range b {
+			out[k] = v
+		}
+	case map[string]any:
+		for k, v := range b {
+			out[k] = v
+		}
+	default:
+		return block
+	}
+	return out
+}
+
 func plain(raw json.RawMessage) (string, error) {
 	list, err := blocks(raw, false)
 	if err != nil {
@@ -272,6 +290,13 @@ func ChatRequest(payload map[string]json.RawMessage) ([]byte, Options, error) {
 			tools = append(tools, tool)
 		}
 		out["tools"] = tools
+		// Agents resend the whole conversation on every step. Anthropic caches a
+		// prefix only on request, so mark the rules with the tools and the last turn.
+		if text, ok := out["system"].(string); ok {
+			out["system"] = []any{cached(map[string]string{"type": "text", "text": text})}
+		}
+		last := messages[len(messages)-1].Content
+		last[len(last)-1] = cached(last[len(last)-1])
 	}
 	var choice map[string]any
 	if len(req.ToolChoice) > 0 && string(req.ToolChoice) != "null" {

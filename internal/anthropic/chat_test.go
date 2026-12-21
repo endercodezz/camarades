@@ -33,7 +33,7 @@ func TestChatRequest(t *testing.T) {
 	}
 	var got struct {
 		Model         string
-		System        string
+		System        []map[string]any
 		MaxTokens     int `json:"max_tokens"`
 		Temperature   float64
 		TopP          float64  `json:"top_p"`
@@ -49,10 +49,22 @@ func TestChatRequest(t *testing.T) {
 	if err = json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Model != "claude" || got.System != "one\n\ntwo" || got.MaxTokens != 200 || got.Temperature != 1 || got.TopP != 0.9 ||
+	if got.Model != "claude" || len(got.System) != 1 || got.System[0]["text"] != "one\n\ntwo" || got.System[0]["cache_control"] == nil || got.MaxTokens != 200 || got.Temperature != 1 || got.TopP != 0.9 ||
 		strings.Join(got.StopSequences, ",") != "END" || !got.Stream || got.ToolChoice["type"] != "any" || got.ToolChoice["disable_parallel_tool_use"] != true ||
 		got.Tools[0]["description"] != "Read a file" || got.Tools[1]["input_schema"] == nil {
 		t.Fatalf("unexpected request: %s", body)
+	}
+	// Only the end of the conversation is marked: Anthropic allows four marks.
+	marks := 0
+	for _, m := range got.Messages {
+		for _, c := range m.Content {
+			if c["cache_control"] != nil {
+				marks++
+			}
+		}
+	}
+	if end := got.Messages[len(got.Messages)-1].Content; marks != 1 || end[len(end)-1]["cache_control"] == nil {
+		t.Fatalf("cache marks: %s", body)
 	}
 	var shape []string
 	for _, m := range got.Messages {

@@ -148,7 +148,7 @@ func testConcurrency(t *testing.T, h http.Handler, first, second string) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer close(done)
-	for range 4 {
+	for range maxConcurrent {
 		body := heldBody{make(chan struct{}), done}
 		r := httptest.NewRequest("POST", "/v1/responses", body)
 		r.Header.Set("Authorization", "Bearer "+first)

@@ -110,6 +110,9 @@ func testModelAccess(t *testing.T, db *postgres.DB, call apiCall, login func(str
 	}
 	keyPath := fmt.Sprintf("/admin/keys/%d", key.ID)
 	call("PATCH", keyPath, admin, `{"models":[1]}`, 400)
+	call("PATCH", keyPath, admin, `{"models":[]}`, 400)
+	call("PATCH", keyPath, admin, fmt.Sprintf(`{"models":[%d],"daily":5}`, open), 400)
+	call("POST", "/admin/keys", admin, fmt.Sprintf(`{"name":"empty","account":%d,"unlimited":true,"models":[]}`, person.ID), 400)
 	call("PATCH", "/admin/keys/99999", admin, `{"models":[1]}`, 404)
 	call("PATCH", keyPath, admin, fmt.Sprintf(`{"models":[%d,%d]}`, open, closed), 204)
 	want("closed", 200)

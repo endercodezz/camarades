@@ -141,6 +141,11 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 		if !v.UseDefault && !v.dailyLimit.valid(w) {
 			return
 		}
+		if v.Models != nil && len(v.Models) == 0 {
+			// An empty list must not turn into access to every model.
+			fail(w, 400, "Select models of the key's team")
+			return
+		}
 		if v.Account < 1 {
 			fail(w, 400, "Select an account")
 			return
@@ -231,7 +236,7 @@ func (g *gateway) update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "keys":
-		if v.AllModels || len(v.Models) > 0 {
+		if v.AllModels || v.Models != nil {
 			g.setKeyModels(w, r, id, v)
 			return
 		}
@@ -305,7 +310,8 @@ func limitKey(ctx context.Context, tx pgx.Tx, key int, models []int) error {
 }
 
 func (g *gateway) setKeyModels(w http.ResponseWriter, r *http.Request, id int, v input) {
-	if v.AllModels && len(v.Models) > 0 {
+	// One change per request: nothing is dropped silently.
+	if v.AllModels == (len(v.Models) > 0) || v.Daily != nil || v.Enabled != nil || v.Unlimited {
 		fail(w, 400, "Missing or unsupported setting")
 		return
 	}

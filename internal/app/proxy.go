@@ -147,7 +147,10 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	var team int
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,''),m.team_id FROM live_providers p JOIN models m ON p.id=m.provider WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol='anthropic' AND $5)) AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream, &team)
+	err = g.db.QueryRow(ctx, `SELECT p.protocol,base,secret,coalesce(m.upstream,''),m.team_id
+ FROM live_providers p JOIN models m ON p.id=m.provider
+ WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol IN ('anthropic','gemini') AND $5))
+ AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions").Scan(&protocol, &base, &sealed, &upstream, &team)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
@@ -173,6 +176,25 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	if upstream != "" {
 		payload["model"], _ = json.Marshal(upstream)
+	}
+	if protocol == "openai" && path == "/chat/completions" {
+		if err := prepareCompatible(base, payload); err != nil {
+			fail(w, 400, "Invalid request")
+			return
+		}
+	}
+	if protocol == "gemini" {
+		if !g.google.configured() {
+			fail(w, 503, "Google OAuth is not configured")
+			return
+		}
+		body, err := geminiChat(payload)
+		if err != nil {
+			fail(w, 400, "Invalid Gemini model")
+			return
+		}
+		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayGemini(w, r.Context(), team, body) })
+		return
 	}
 	if protocol == "codex" {
 		reply := codexReply{chat: path == "/chat/completions", model: model, team: team}

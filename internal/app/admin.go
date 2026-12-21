@@ -17,6 +17,7 @@ import (
 
 type input struct {
 	Name, Base, Protocol, Secret string
+	Consent                      bool
 	Provider, Team, Account      int
 	Password, Role, Upstream     string
 	Daily                        *int32
@@ -95,12 +96,16 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 		}
 		err = g.db.QueryRow(ctx, "INSERT INTO team(name,daily) VALUES($1,$2) RETURNING id", v.Name, v.Daily).Scan(&id)
 	case "providers":
+		if !v.Consent {
+			fail(w, 400, "Confirm the sharing terms")
+			return
+		}
 		if !validProvider(v.Base, v.Protocol, v.Secret) {
 			fail(w, 400, "Check HTTPS base URL, protocol and provider key")
 			return
 		}
 		sealed := g.vault.Seal(nil, nil, []byte(v.Secret), providerContext(v.Protocol, v.Base))
-		err = g.db.QueryRow(ctx, "INSERT INTO providers(name,base,protocol,secret) VALUES($1,$2,$3,$4) RETURNING id", v.Name, v.Base, v.Protocol, sealed).Scan(&id)
+		err = g.db.QueryRow(ctx, "INSERT INTO providers(name,base,protocol,secret,consented) VALUES($1,$2,$3,$4,now()) RETURNING id", v.Name, v.Base, v.Protocol, sealed).Scan(&id)
 	case "models":
 		if !modelID.MatchString(v.Name) || v.Provider <= 0 || (v.Upstream != "" && !modelID.MatchString(v.Upstream)) || (v.Daily != nil && *v.Daily <= 0) {
 			fail(w, 400, "Check provider and model ID")
@@ -199,6 +204,11 @@ func (g *gateway) update(w http.ResponseWriter, r *http.Request) {
 			g.change(w, r, "UPDATE "+kind+" SET enabled=$1 WHERE id=$2", *v.Enabled, id)
 			return
 		}
+	case "gemini":
+		if v.Enabled != nil {
+			g.change(w, r, "UPDATE gemini_accounts SET enabled=$1 WHERE id=$2", *v.Enabled, id)
+			return
+		}
 	}
 	fail(w, 400, "Missing or unsupported setting")
 }
@@ -212,6 +222,8 @@ func (g *gateway) remove(w http.ResponseWriter, r *http.Request) {
 	switch kind := r.PathValue("kind"); kind {
 	case "models", "providers":
 		g.change(w, r, "DELETE FROM "+kind+" WHERE id=$1", id)
+	case "gemini":
+		g.change(w, r, "DELETE FROM gemini_accounts WHERE id=$1", id)
 	default:
 		fail(w, 400, "Disable keys to preserve history")
 	}

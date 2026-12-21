@@ -2,6 +2,36 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ask } from "./src/lib/chat.ts";
 
+test("DeepSeek reasoning stays out of the visible reply and the next turn", async (t) => {
+  const history: string[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      history.push(String(init.body));
+      return new Response(
+        'data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"content":"answer"}}]}\n\n' +
+          "data: [DONE]\n\n",
+      );
+    },
+  );
+  const model = { id: "deepseek-reasoner", endpoint: "chat/completions" };
+  let answer = "";
+  await ask("", model, [], t.signal, (part) => (answer += part));
+  assert.equal(answer, "answer");
+  await ask(
+    "",
+    model,
+    [{ role: "assistant", text: answer }],
+    t.signal,
+    () => {},
+  );
+  assert.deepEqual(JSON.parse(history[1]!).messages, [
+    { role: "assistant", content: "answer" },
+  ]);
+});
+
 for (const [label, chunks, error] of [
   [
     "terminal event",

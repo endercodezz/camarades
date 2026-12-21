@@ -42,6 +42,7 @@ export type Member = {
   keys: (Group & { id: number })[];
   models: Group[];
   offers: {
+    gemini: (Item & { project: string; status: OfferStatus })[];
     providers: {
       id: number;
       name: string;
@@ -75,6 +76,14 @@ export type Release = {
 };
 export type Snapshot = {
   release: Release;
+  gemini: (Item & {
+    project: string;
+    paused: string | null;
+    status: OfferStatus;
+    owner: string | null;
+    team: number | null;
+    consented: string;
+  })[];
   chatgpt: {
     id: number;
     name: string;

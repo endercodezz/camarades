@@ -34,7 +34,7 @@ func TestDiscovery(t *testing.T) {
 			defer up.Close()
 			g := gateway{client: up.Client()}
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"base":"%s/custom/v1/","secret":"test-key"}`, up.URL)))
+			r := httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"base":"%s/custom/v1/","secret":"test-key","consent":true}`, up.URL)))
 			r.Header.Set("Cookie", "private")
 			r.Header.Set("Anthropic-Beta", "private")
 			g.checkProvider(w, r)

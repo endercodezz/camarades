@@ -171,3 +171,41 @@ jobs:
         run: cd "$CAMARADES_DIR" && sudo docker compose ps -a && sudo docker compose logs --tail=40
       - if: always()
         run: cd "$CAMARADES_DIR" 2>/dev/null && sudo docker compose down --volumes || true
+
+  upgrade:
+    name: Update from the latest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CAMARADES_DIR: ${{ github.workspace }}/.tmp/upgrade
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null)"; then
+            echo "::notice::No published release to update from"
+            exit 0
+          fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -D .tmp/release \
+            -p install.sh -p camarades-deploy.tar.gz -p SHA256SUMS
+          (cd .tmp/release && sha256sum -c SHA256SUMS)
+          echo "version=${tag#v}" >>"$GITHUB_OUTPUT"
+      - name: Build image and installer bundle
+        if: steps.release.outputs.version != ''
+        run: |
+          docker build -t camarades-ci:test .
+          sh ops/package.sh "$GITHUB_REPOSITORY" .tmp/dist
+      - name: Update, roll back and update again
+        if: steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: sudo --preserve-env=CAMARADES_DIR sh ops/upgrade_test.sh "$VERSION" .tmp/release .tmp/dist camarades-ci
+      - if: failure()
+        run: cd "$CAMARADES_DIR" && sudo docker compose ps -a && sudo docker compose logs --tail=40
+      - if: always()
+        run: cd "$CAMARADES_DIR" 2>/dev/null && sudo docker compose down --volumes || true

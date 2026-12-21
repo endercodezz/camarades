@@ -1,4 +1,16 @@
-* text=auto
-*.sh text eol=lf
-*.go text eol=lf
-*.sql text eol=lf
+# All text files use LF in the index and in the working tree, on every OS.
+* text=auto eol=lf
+
+# Binary files are never converted or diffed as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.gz binary
+*.zip binary
+*.pdf binary

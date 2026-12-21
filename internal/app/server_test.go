@@ -67,7 +67,13 @@ func TestStreaming(t *testing.T) {
 	g := gateway{client: up.Client()}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req, _ := http.NewRequestWithContext(r.Context(), "POST", up.URL, nil)
-		g.relay(w, req)
+		resp, err := g.client.Do(req)
+		if err != nil {
+			failExchange(w, r.Context(), err)
+			return
+		}
+		defer resp.Body.Close()
+		g.pass(r.Context(), w, resp)
 	}))
 	defer server.Close()
 	c := http.Client{Timeout: 3 * time.Second}

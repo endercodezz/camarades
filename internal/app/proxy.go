@@ -137,67 +137,46 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	protocol := "openai"
-	if strings.HasPrefix(path, "/messages") {
-		protocol = "anthropic"
-	}
-	var base, upstream string
-	var sealed []byte
-	var team, provider, modelRow int
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	var main string
-	err = g.db.QueryRow(ctx, `SELECT m.id,m.team_id,p.protocol FROM models m JOIN providers p ON p.id=m.provider
- WHERE m.name=$1 AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$2)`, model, id).Scan(&modelRow, &team, &main)
-	if errors.Is(err, pgx.ErrNoRows) {
-		fail(w, 404, "Model unavailable for this endpoint")
-		return
-	}
+	team, routes, err := g.modelRoutes(ctx, id, model)
 	if err != nil {
 		dbError(w, err)
 		return
 	}
-	if keyProtocol(main) {
+	if len(routes) == 0 {
+		fail(w, 404, "Model unavailable for this endpoint")
+		return
+	}
+	main := routes[0]
+	if keyProtocol(main.protocol) {
 		// Provider keys answer in order, backups included.
-		g.forwardKeys(ctx, cancel, w, r, id, modelRow, team, model, path, payload)
+		g.forwardKeys(ctx, cancel, w, r, id, routes, model, path, payload)
 		return
 	}
+	// ChatGPT, Gemini and OpenCode rotate their own accounts behind the main provider.
+	protocol, provider, base := main.protocol, main.id, main.base
 	_, openCode := openCodePaths[path]
-	err = g.db.QueryRow(ctx, `SELECT p.id,p.protocol,base,secret,coalesce(m.upstream,''),m.team_id
- FROM live_providers p JOIN models m ON p.id=m.provider
- WHERE m.name=$1 AND (p.protocol=$2 OR (p.protocol='codex' AND $4) OR (p.protocol IN ('anthropic','gemini') AND $5) OR (p.protocol='opencode' AND $6))
- AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$3)`, model, protocol, id, path == "/responses" || path == "/chat/completions", path == "/chat/completions", openCode).Scan(&provider, &protocol, &base, &sealed, &upstream, &team)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if !main.live || !(protocol == "codex" && (path == "/responses" || path == "/chat/completions") ||
+		protocol == "gemini" && path == "/chat/completions" || protocol == "opencode" && openCode) {
 		fail(w, 404, "Model unavailable for this endpoint")
-		return
-	}
-	if err != nil {
-		dbError(w, err)
 		return
 	}
 	if reason := restrict(path, payload); reason != "" {
 		fail(w, 400, reason)
 		return
 	}
-	if protocol == "codex" || protocol == "anthropic" && path == "/chat/completions" {
+	if protocol == "codex" && !bytes.Equal(payload["stream"], []byte("true")) {
 		// Account for copies made by the decoder and encoder before charging quota.
-		if !bytes.Equal(payload["stream"], []byte("true")) {
-			free, ok := g.reserveBody(4 * codex.MaxResponse)
-			if !ok {
-				fail(w, 503, "Provider response memory budget exhausted")
-				return
-			}
-			defer free()
-		}
-	}
-	if upstream != "" {
-		payload["model"], _ = json.Marshal(upstream)
-	}
-	if protocol == "openai" && path == "/chat/completions" {
-		if err := prepareCompatible(base, payload); err != nil {
-			fail(w, 400, "Invalid request")
+		free, ok := g.reserveBody(4 * codex.MaxResponse)
+		if !ok {
+			fail(w, 503, "Provider response memory budget exhausted")
 			return
 		}
+		defer free()
+	}
+	if main.upstream != "" {
+		payload["model"], _ = json.Marshal(main.upstream)
 	}
 	if protocol == "gemini" {
 		if !g.google.configured() {
@@ -237,8 +216,6 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayOpenCode(w, r, route, body) })
 		return
 	}
-	// Only account-rotating protocols remain here; provider keys left above.
-	fail(w, 404, "Model unavailable for this endpoint")
 }
 
 // failExchange reports a failed provider call; a departed client gets nothing.
@@ -305,15 +282,6 @@ func exchangeStatus(ctx context.Context, err error) int {
 		return http.StatusGatewayTimeout
 	}
 	return http.StatusBadGateway
-}
-
-func (g *gateway) relay(w http.ResponseWriter, req *http.Request) int {
-	resp, err := g.client.Do(req)
-	if err != nil {
-		return failExchange(w, req.Context(), err)
-	}
-	defer resp.Body.Close()
-	return g.pass(req.Context(), w, resp)
 }
 
 func (g *gateway) pass(ctx context.Context, w http.ResponseWriter, resp *http.Response) int {

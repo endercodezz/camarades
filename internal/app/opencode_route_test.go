@@ -29,7 +29,7 @@ func TestOpenCodeSession(t *testing.T) {
 		t.Fatal("invalid client session forwarded")
 	}
 	now := time.Unix(1000, 0)
-	if openCodePause("", now) != now.Add(30*time.Minute) || openCodePause("5", now) != now.Add(time.Minute) || openCodePause("99999999", now) != now.Add(7*24*time.Hour) {
+	if pauseUntil("", now) != now.Add(30*time.Minute) || pauseUntil("5", now) != now.Add(time.Minute) || pauseUntil("99999999", now) != now.Add(7*24*time.Hour) {
 		t.Fatal("pause bounds")
 	}
 }

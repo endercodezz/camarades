@@ -111,6 +111,13 @@ const known: Record<string, { title: Text; hint: Text }> = {
       "Дождитесь конца паузы или проверьте квоту проекта Vertex AI.",
     ],
   },
+  "All provider keys are paused": {
+    title: ["All provider keys paused", "Все ключи провайдера на паузе"],
+    hint: [
+      "Every key of this model reached a limit. Wait for the reset shown in Providers or add a backup key to the model.",
+      "Все ключи этой модели упёрлись в лимит. Дождитесь сброса, указанного в «Провайдерах», или добавьте модели резервный ключ.",
+    ],
+  },
   "All OpenCode accounts are paused": {
     title: ["All OpenCode accounts paused", "Все аккаунты OpenCode на паузе"],
     hint: [
@@ -194,10 +201,10 @@ export function explain(e: Entry): Reason | undefined {
     const k = known[part];
     const provider = /^Provider HTTP (\d+)\s*(.*)$/.exec(part);
     const chatgpt =
-      /^(ChatGPT|OpenCode) (.+): (limit reached, switched|sign-in failed, skipped|key unavailable, skipped|HTTP (\d+), skipped)$/.exec(
+      /^(ChatGPT|OpenCode|Provider key) (.+): (limit reached, switched|sign-in failed, skipped|key unavailable, skipped|HTTP (\d+), skipped)$/.exec(
         part,
       );
-    const via = /^via (ChatGPT|OpenCode) (.+)$/.exec(part);
+    const via = /^via (ChatGPT|OpenCode|provider key) (.+)$/.exec(part);
     if (k && (!reason || part.endsWith("limit reached"))) {
       reason = { title: pick(k.title), hint: pick(k.hint), notes };
     } else if (provider) {

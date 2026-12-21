@@ -7,6 +7,7 @@
   import ProviderFields from "./ProviderFields.svelte";
   import { addedRows } from "./motion";
   import { formatDateTime } from "./format";
+  import Fallbacks from "./Fallbacks.svelte";
   const highlight = addedRows();
   let {
     token,
@@ -127,7 +128,11 @@
                   class="detail"
                 >
                   {data.teams.find((g) => g.id === item.team)?.name} · {item.provider}
-                </small>{/if}{#if "owner" in item && item.owner}<br /><small
+                </small>{/if}{#if "fallbacks" in item && ["openai", "anthropic"].includes(data.providers.find((p) => p.id === item.providerId)?.protocol ?? "")}<Fallbacks
+                  model={item}
+                  providers={data.providers}
+                  {save}
+                />{/if}{#if "owner" in item && item.owner}<br /><small
                   class="detail">{t("Offered by")} {item.owner}</small
                 >{/if}
             </td>

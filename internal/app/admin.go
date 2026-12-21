@@ -26,6 +26,13 @@ type input struct {
 	UseDefault bool
 	// Reset replaces the account password with a random one and returns it.
 	Reset bool
+	// Fallbacks replaces the backup provider keys of a model, in order.
+	Fallbacks *[]fallback
+}
+
+type fallback struct {
+	Provider int
+	Upstream string
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
@@ -187,6 +194,10 @@ func (g *gateway) update(w http.ResponseWriter, r *http.Request) {
 		g.editAccount(w, r, id, v)
 		return
 	case "models":
+		if v.Fallbacks != nil {
+			g.setFallbacks(w, r, id, *v.Fallbacks)
+			return
+		}
 		if v.Daily != nil || v.Enabled != nil {
 			g.change(w, r, "UPDATE models SET daily=coalesce($1,daily),enabled=coalesce($2,enabled) WHERE id=$3 AND ($4::int=0 OR team_id=$4)", v.Daily, v.Enabled, id, v.Team)
 			return

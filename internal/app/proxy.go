@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"bytes"
-	"camarades/internal/anthropic"
 	"camarades/internal/codex"
 	"context"
 	"encoding/json"
@@ -144,9 +143,25 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	var base, upstream string
 	var sealed []byte
-	var team, provider int
+	var team, provider, modelRow int
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
+	var main string
+	err = g.db.QueryRow(ctx, `SELECT m.id,m.team_id,p.protocol FROM models m JOIN providers p ON p.id=m.provider
+ WHERE m.name=$1 AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$2)`, model, id).Scan(&modelRow, &team, &main)
+	if errors.Is(err, pgx.ErrNoRows) {
+		fail(w, 404, "Model unavailable for this endpoint")
+		return
+	}
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	if keyProtocol(main) {
+		// Provider keys answer in order, backups included.
+		g.forwardKeys(ctx, cancel, w, r, id, modelRow, team, model, path, payload)
+		return
+	}
 	_, openCode := openCodePaths[path]
 	err = g.db.QueryRow(ctx, `SELECT p.id,p.protocol,base,secret,coalesce(m.upstream,''),m.team_id
  FROM live_providers p JOIN models m ON p.id=m.provider
@@ -222,72 +237,8 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayOpenCode(w, r, route, body) })
 		return
 	}
-	// Anthropic models also answer Chat Completions clients through translation.
-	translate := protocol == "anthropic" && path == "/chat/completions"
-	target := path
-	var opts anthropic.Options
-	if translate {
-		body, opts, err = anthropic.ChatRequest(payload)
-		target = "/messages"
-	} else {
-		// Re-encode the envelope so duplicate keys cannot select another upstream model.
-		body, err = json.Marshal(payload)
-	}
-	if err != nil {
-		fail(w, 400, "Invalid request")
-		return
-	}
-	token, err := g.vault.Open(nil, nil, sealed, providerContext(protocol, base))
-	if err != nil {
-		fail(w, 503, "Provider credentials unavailable")
-		return
-	}
-	req, err := http.NewRequestWithContext(r.Context(), "POST", base+target, bytes.NewReader(body))
-	if err != nil {
-		fail(w, 500, "Invalid provider URL")
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if protocol == "anthropic" {
-		req.Header.Set("X-Api-Key", string(token))
-		req.Header.Set("Anthropic-Version", "2023-06-01")
-	} else {
-		req.Header.Set("Authorization", "Bearer "+string(token))
-	}
-	if translate {
-		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayAnthropicChat(w, req, opts, model) })
-		return
-	}
-	g.account(ctx, cancel, w, id, model, path, func() int { return g.relay(w, req) })
-}
-
-// relayAnthropicChat returns a Messages API answer in the Chat Completions shape.
-func (g *gateway) relayAnthropicChat(w http.ResponseWriter, req *http.Request, opts anthropic.Options, model string) int {
-	resp, err := g.client.Do(req)
-	if err != nil {
-		return failExchange(w, req.Context(), err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return g.pass(req.Context(), w, resp)
-	}
-	if opts.Stream {
-		return g.streamChat(req.Context(), w, func(emit func([]byte) error) error {
-			return anthropic.ChatStream(resp.Body, model, opts.Usage, emit)
-		})
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, codex.MaxResponse+1))
-	if len(data) > codex.MaxResponse {
-		err = bufio.ErrTooLong
-	}
-	if err == nil {
-		data, err = anthropic.ChatResult(data, model)
-	}
-	if err != nil {
-		return failExchange(w, req.Context(), err)
-	}
-	send(w, 200, json.RawMessage(data))
-	return 200
+	// Only account-rotating protocols remain here; provider keys left above.
+	fail(w, 404, "Model unavailable for this endpoint")
 }
 
 // failExchange reports a failed provider call; a departed client gets nothing.

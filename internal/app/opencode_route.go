@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -46,23 +45,6 @@ type openCodeRoute struct {
 	path     string
 	team     int
 	key      int
-}
-
-func (g *gateway) pauseOpenCode(id int, until time.Time) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	if _, err := g.db.Exec(ctx, "UPDATE providers SET blocked_until=$1 WHERE id=$2", until, id); err != nil {
-		log.Print("could not pause OpenCode account ", id)
-	}
-}
-
-// openCodePause reads Retry-After in seconds and keeps the pause within bounds.
-func openCodePause(header string, now time.Time) time.Time {
-	seconds, err := strconv.Atoi(header)
-	if err != nil || seconds <= 0 {
-		return now.Add(30 * time.Minute)
-	}
-	return now.Add(time.Duration(min(max(seconds, 60), 7*86400)) * time.Second)
 }
 
 // relayOpenCode tries the model's own OpenCode account first, then the other
@@ -113,12 +95,12 @@ func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route op
 		case 429:
 			resp.Body.Close()
 			note(w, "OpenCode %s: limit reached, switched", name)
-			g.pauseOpenCode(id, openCodePause(resp.Header.Get("Retry-After"), time.Now()))
+			g.pauseProvider(id, pauseUntil(resp.Header.Get("Retry-After"), time.Now()))
 			continue
 		case 401, 402, 403:
 			resp.Body.Close()
 			note(w, "OpenCode %s: HTTP %d, skipped", name, resp.StatusCode)
-			g.pauseOpenCode(id, time.Now().Add(5*time.Minute))
+			g.pauseProvider(id, time.Now().Add(5*time.Minute))
 			continue
 		}
 		defer resp.Body.Close()

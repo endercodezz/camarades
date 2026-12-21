@@ -2,10 +2,14 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/subtle"
 	"encoding/base32"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -13,7 +17,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pquerna/otp/hotp"
 )
 
 func factorContext(id int) []byte { return []byte("totp:" + strconv.Itoa(id)) }
@@ -21,6 +24,15 @@ func factorContext(id int) []byte { return []byte("totp:" + strconv.Itoa(id)) }
 func totpURI(name, secret string) string {
 	label := strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
 	return "otpauth://totp/Camarades:" + label + "?secret=" + url.QueryEscape(secret) + "&issuer=Camarades&algorithm=SHA1&digits=6&period=30"
+}
+
+// hotp computes a six-digit RFC 4226 code; TOTP uses the time step as counter.
+func hotp(secret []byte, counter uint64) string {
+	mac := hmac.New(sha1.New, secret)
+	_ = binary.Write(mac, binary.BigEndian, counter)
+	sum := mac.Sum(nil)
+	offset := sum[len(sum)-1] & 15
+	return fmt.Sprintf("%06d", binary.BigEndian.Uint32(sum[offset:])&0x7fffffff%1000000)
 }
 
 // The UPDATE that grants access consumes the counter or recovery digest atomically.
@@ -32,9 +44,13 @@ func (g *gateway) proof(id int, sealed []byte, code string) (int64, []byte) {
 	if err != nil {
 		return -1, nil
 	}
+	secret, err := base32.StdEncoding.DecodeString(string(key))
+	if err != nil {
+		return -1, nil
+	}
 	now := time.Now().Unix() / 30
 	for _, step := range []int64{now, now - 1, now + 1} {
-		if hotp.Validate(code, uint64(step), string(key)) {
+		if subtle.ConstantTimeCompare([]byte(code), []byte(hotp(secret, uint64(step)))) == 1 {
 			return step, nil
 		}
 	}

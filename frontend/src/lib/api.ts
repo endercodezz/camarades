@@ -14,7 +14,15 @@ export type Model = Item &
     provider: string;
     available: boolean;
   };
-export type Quota = { used: number; daily: number };
+// A null daily limit means the team or API key is unlimited.
+export type Quota = { used: number; daily: number | null };
+// limitFrom turns a form with LimitField into the request body.
+export function limitFrom(form: HTMLFormElement) {
+  const data = new FormData(form);
+  return data.get("unlimited")
+    ? { unlimited: true }
+    : { daily: Number(data.get("daily")) };
+}
 export type Entry = {
   id: string;
   name: string;

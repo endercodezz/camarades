@@ -143,9 +143,9 @@
       <div class="prose">
         <div class="row">
           <b>{t("Team requests today")}</b><strong>
-            {data.team.used.toLocaleString(locale.code)} / {data.team.daily.toLocaleString(
+            {data.team.used.toLocaleString(locale.code)} / {data.team.daily?.toLocaleString(
               locale.code,
-            )}
+            ) ?? "∞"}
           </strong>
         </div>
         <p>{t("Gateway requests today. Shared limits reset at 00:00 UTC.")}</p>

@@ -128,6 +128,7 @@ const ru = {
   "Release notes": "Что нового",
   Reason: "Причина",
   "Errors only": "Только ошибки",
+  "No limit": "Без лимита",
   "No failed requests.": "Ошибок нет.",
   "Cannot disable the last active administrator":
     "Сначала добавьте или включите другого администратора.",

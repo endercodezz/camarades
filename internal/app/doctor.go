@@ -17,11 +17,11 @@ WITH routes AS (
  FROM models m JOIN live_providers p ON p.id=m.provider
  WHERE m.enabled GROUP BY m.team_id
 ), members AS (
- SELECT k.team_id, bool_or(k.day<>current_date OR k.used<k.daily) AS available
+ SELECT k.team_id, bool_or(k.daily IS NULL OR k.day<>current_date OR k.used<k.daily) AS available
  FROM api_keys k JOIN accounts a ON a.id=k.account AND a.team_id=k.team_id
  WHERE k.enabled AND a.enabled GROUP BY k.team_id
 ), matches AS (
- SELECT r.available AND k.available AND (t.day<>current_date OR t.used<t.daily) AS available
+ SELECT r.available AND k.available AND (t.daily IS NULL OR t.day<>current_date OR t.used<t.daily) AS available
  FROM routes r JOIN members k USING(team_id) JOIN team t ON t.id=r.team_id
 )
 SELECT EXISTS(SELECT FROM accounts WHERE enabled AND role='admin'),

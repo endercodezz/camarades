@@ -1,6 +1,7 @@
 <script lang="ts">
   import { confirmAction } from "./Confirmation.svelte";
-  import type { Snapshot } from "./api";
+  import { limitFrom, type Snapshot } from "./api";
+  import LimitField from "./LimitField.svelte";
   import { t } from "./i18n.svelte";
   let {
     data,
@@ -71,7 +72,7 @@
                 {row.enabled ? t("Enabled") : t("Disabled")}
               </span>
             {:else}
-              {row.used} / {row.daily}
+              {row.used} / {row.daily ?? "∞"}
             {/if}
           </td>
           <td>
@@ -109,28 +110,23 @@
                 class="inline"
                 onsubmit={async (e) => {
                   e.preventDefault();
-                  const daily = Number(
-                    new FormData(e.currentTarget).get("daily"),
-                  );
+                  const limit = limitFrom(e.currentTarget);
                   if (
                     await confirmAction(
                       t("Requests per day") +
                         " → " +
-                        daily +
+                        ("daily" in limit ? limit.daily : t("No limit")) +
                         " · " +
                         target(row),
                     )
                   )
-                    save("team/" + row.id, "PATCH", { daily });
+                    save("team/" + row.id, "PATCH", limit);
                 }}
               >
-                <input
-                  name="daily"
-                  type="number"
-                  aria-label={t("Daily limit for") + " " + row.name}
-                  min="1"
-                  required
+                <LimitField
                   value={row.daily}
+                  label={t("Daily limit for") + " " + row.name}
+                  hideLabel
                 />
                 <button>{t("Save")}</button>
               </form>

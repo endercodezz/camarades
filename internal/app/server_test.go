@@ -394,6 +394,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 		t.Fatal("retention", err)
 	}
 	testTeamMembers(t, db, call, login, root)
+	testUnlimited(t, db, call, login, root)
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db) })
 	// Either dev4 or other-admin survives the race, so continue as root again.

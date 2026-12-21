@@ -49,6 +49,8 @@ INSERT INTO api_keys(id,name,digest,daily,account,team_id) VALUES(90,'key','',1,
 		{"UPDATE models SET used=daily", "quotas"},
 		{"UPDATE team SET used=daily", "quotas"},
 		{"UPDATE team SET used=daily, day=current_date-1", ""},
+		{"UPDATE api_keys SET used=daily, daily=NULL", ""},
+		{"UPDATE team SET used=daily, daily=NULL", ""},
 	} {
 		exec("SAVEPOINT scenario")
 		exec(tc.sql)

@@ -72,8 +72,7 @@ func (g *gateway) offerProvider(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Confirm the sharing terms")
 		return
 	}
-	if len(v.Name) < 1 || len(v.Name) > 160 || !validBase(v.Base) || (v.Protocol != "openai" && v.Protocol != "anthropic") ||
-		v.Secret == "" || len(v.Secret) > 4096 || strings.ContainsAny(v.Secret, " \r\n\t") {
+	if len(v.Name) < 1 || len(v.Name) > 160 || !validProvider(v.Base, v.Protocol, v.Secret) {
 		fail(w, 400, "Check HTTPS base URL, protocol and provider key")
 		return
 	}
@@ -83,7 +82,7 @@ func (g *gateway) offerProvider(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Check provider and model ID")
 		return
 	}
-	sealed := g.vault.Seal(nil, nil, []byte(v.Secret), []byte(v.Protocol+" "+v.Base))
+	sealed := g.vault.Seal(nil, nil, []byte(v.Secret), providerContext(v.Protocol, v.Base))
 	var id int
 	err := g.db.WithinTransaction(ctx, func(tx pgx.Tx) error {
 		// Lock the member so parallel offers cannot pass the limit together.

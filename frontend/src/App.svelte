@@ -4,6 +4,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import { appear } from "./lib/motion";
   import Meter from "./lib/Meter.svelte";
+  import QuotaRow from "./lib/QuotaRow.svelte";
   import IssuedKey from "./lib/IssuedKey.svelte";
   import Topbar from "./lib/Topbar.svelte";
   import Overview from "./lib/Overview.svelte";
@@ -418,22 +419,16 @@
             </span>
           </div>
         {/each}
-        <h2>{t("Team limits")}</h2>
-        {#each data.teams as g (g.id)}<div class="day">
-            <b>{g.name}</b><Meter
-              label={g.name}
-              max={g.daily}
-              value={g.used}
-            /><span>{g.used} / {g.daily}</span>
-          </div>{/each}
         <h2>{t("Personal limits today")}</h2>
-        {#each data.keys as k (k.id)}<div class="day">
-            <span>{k.name} · {k.id}</span><Meter
-              label={k.name}
-              max={k.daily}
-              value={k.used}
-            /><b>{k.used} / {k.daily}</b>
-          </div>{:else}<p>{t("No keys issued.")}</p>{/each}
+        <div class="box quotas">
+          {#each data.keys as k (k.id)}<QuotaRow
+              name={k.name}
+              used={k.used}
+              daily={k.daily}
+              icon="key"
+              id={k.id}
+            />{:else}<p>{t("No keys issued.")}</p>{/each}
+        </div>
       </div>
     {:else if page === 5}
       <div class="panel">

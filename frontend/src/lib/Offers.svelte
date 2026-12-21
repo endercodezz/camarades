@@ -3,6 +3,7 @@
   import { t } from "./i18n.svelte";
   import { confirmAction } from "./Confirmation.svelte";
   import ChatGPT from "./ChatGPT.svelte";
+  import ProviderFields from "./ProviderFields.svelte";
 
   let {
     info,
@@ -14,7 +15,10 @@
     save: (path?: string, method?: string, body?: object) => Promise<boolean>;
   } = $props();
   let keyConsent = $state(false),
-    accountConsent = $state(false);
+    accountConsent = $state(false),
+    protocol = $state("openai"),
+    base = $state(""),
+    secret = $state("");
 
   async function offer(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
@@ -26,14 +30,15 @@
     if (
       await save("/me/providers", "POST", {
         name: data.get("name"),
-        base: data.get("base"),
-        protocol: data.get("protocol"),
-        secret: data.get("secret"),
+        base,
+        protocol,
+        secret,
         models,
         consent: keyConsent,
       })
     ) {
       form.reset();
+      base = secret = "";
       keyConsent = false;
     }
   }
@@ -65,28 +70,7 @@
   </p>
   <form class="inline offer" onsubmit={offer}>
     <label>{t("Name")}<input name="name" required maxlength="160" /></label>
-    <label>
-      {t("HTTPS base URL")}<input
-        name="base"
-        type="url"
-        required
-        placeholder="https://api.example.com/v1"
-      />
-    </label>
-    <label>
-      {t("Protocol")}<select name="protocol">
-        <option value="openai">OpenAI</option>
-        <option value="anthropic">Anthropic</option>
-      </select>
-    </label>
-    <label>
-      {t("Provider key")}<input
-        name="secret"
-        type="password"
-        autocomplete="off"
-        required
-      />
-    </label>
+    <ProviderFields bind:protocol bind:base bind:secret />
     <label>
       {t("Model IDs, comma-separated")}<input
         name="models"

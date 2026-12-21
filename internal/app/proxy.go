@@ -126,7 +126,9 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload map[string]json.RawMessage
-	if json.Unmarshal(body, &payload) != nil || json.Unmarshal(payload["model"], &model) != nil || !modelID.MatchString(model) {
+	err = json.Unmarshal(body, &payload)
+	body = nil // the payload holds its own copy
+	if err != nil || json.Unmarshal(payload["model"], &model) != nil || !modelID.MatchString(model) {
 		model = ""
 		fail(w, 400, "Invalid model or JSON")
 		return
@@ -284,6 +286,28 @@ func exchangeStatus(ctx context.Context, err error) int {
 	return http.StatusBadGateway
 }
 
+// contextWindow tells clients that the conversation no longer fits the model.
+// Coding agents recognize this wording and compact their history.
+const contextWindow = "prompt is too long: context_length_exceeded"
+
+// contextExceeded recognizes the ways providers report a full context window.
+// Only the fact is used: the text itself may quote the request.
+func contextExceeded(body []byte) bool {
+	s := strings.ToLower(string(body))
+	for _, sign := range []string{"context_length_exceeded", "prompt is too long", "maximum context length", "exceeds the maximum number of tokens", "exceeds the context window"} {
+		if strings.Contains(s, sign) {
+			return true
+		}
+	}
+	return false
+}
+
+func failContext(w http.ResponseWriter) int {
+	note(w, "%s", contextWindow)
+	send(w, 400, map[string]any{"error": map[string]string{"message": contextWindow, "type": "invalid_request_error", "code": "context_length_exceeded"}})
+	return 400
+}
+
 func (g *gateway) pass(ctx context.Context, w http.ResponseWriter, resp *http.Response) int {
 	if resp.StatusCode >= 300 {
 		code := resp.StatusCode
@@ -293,7 +317,11 @@ func (g *gateway) pass(ctx context.Context, w http.ResponseWriter, resp *http.Re
 		if retry := resp.Header.Get("Retry-After"); retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
-		note(w, "Provider HTTP %d %s", resp.StatusCode, providerError(resp.Body))
+		reason, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		note(w, "Provider HTTP %d %s", resp.StatusCode, providerError(reason))
+		if contextExceeded(reason) {
+			return failContext(w)
+		}
 		fail(w, code, "Provider rejected request")
 		return code
 	}

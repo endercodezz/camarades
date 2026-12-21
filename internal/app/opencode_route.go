@@ -53,14 +53,12 @@ type openCodeRoute struct {
 func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route openCodeRoute, body []byte) int {
 	tried := []int{}
 	for {
-		var id int
-		var name string
-		var sealed []byte
-		err := g.db.QueryRow(r.Context(), `SELECT id,name,secret FROM live_providers p
+		k := keyRoute{protocol: "opencode", base: route.base}
+		err := g.db.QueryRow(r.Context(), `SELECT id,name,secret,fault IS NOT NULL FROM live_providers p
  WHERE protocol='opencode' AND base=$1 AND NOT id=ANY($2)
  AND (blocked_until IS NULL OR blocked_until<=now())
  AND (owner IS NULL OR EXISTS(SELECT 1 FROM accounts o WHERE o.id=p.owner AND o.team_id=$3))
- ORDER BY id=$4 DESC,id LIMIT 1`, route.base, tried, route.team, route.provider).Scan(&id, &name, &sealed)
+ ORDER BY id=$4 DESC,id LIMIT 1`, route.base, tried, route.team, route.provider).Scan(&k.id, &k.name, &k.sealed, &k.faulty)
 		if errors.Is(err, pgx.ErrNoRows) {
 			break
 		}
@@ -68,10 +66,10 @@ func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route op
 			fail(w, 503, "Database unavailable")
 			return 503
 		}
-		tried = append(tried, id)
-		token, err := g.vault.Open(nil, nil, sealed, providerContext("opencode", route.base))
+		tried = append(tried, k.id)
+		token, err := g.vault.Open(nil, nil, k.sealed, providerContext("opencode", route.base))
 		if err != nil {
-			note(w, "OpenCode %s: key unavailable, skipped", name)
+			note(w, "OpenCode %s: key unavailable, skipped", k.name)
 			continue
 		}
 		req, err := http.NewRequestWithContext(r.Context(), "POST", route.base+openCodePaths[route.path], bytes.NewReader(body))
@@ -91,21 +89,15 @@ func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route op
 			// The request may have reached OpenCode: do not repeat it elsewhere.
 			return failExchange(w, r.Context(), err)
 		}
-		switch resp.StatusCode {
-		case 429:
-			resp.Body.Close()
-			note(w, "OpenCode %s: limit reached, switched", name)
-			g.pauseProvider(id, pauseUntil(resp.Header.Get("Retry-After"), time.Now()))
-			continue
-		case 401, 402, 403:
-			resp.Body.Close()
-			note(w, "OpenCode %s: HTTP %d, skipped", name, resp.StatusCode)
-			g.pauseProvider(id, time.Now().Add(5*time.Minute))
+		g.trackFault(k, resp.StatusCode)
+		account := k.account()
+		account.label = "OpenCode " + k.name
+		if g.setAside(w, account, resp, func() time.Time { return pauseUntil(resp.Header.Get("Retry-After"), time.Now()) }) {
 			continue
 		}
 		defer resp.Body.Close()
 		if len(tried) > 1 {
-			note(w, "via OpenCode %s", name)
+			note(w, "via OpenCode %s", k.name)
 		}
 		return g.pass(r.Context(), w, resp)
 	}
@@ -119,9 +111,8 @@ func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route op
 		fail(w, 503, "No OpenCode account available")
 		return 503
 	}
-	if wait != nil && *wait > 0 {
-		w.Header().Set("Retry-After", strconv.FormatInt(*wait, 10))
+	if wait == nil {
+		wait = new(int64)
 	}
-	fail(w, 429, "All OpenCode accounts are paused")
-	return 429
+	return allPaused(w, "OpenCode accounts", *wait)
 }

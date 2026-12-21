@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -19,11 +20,9 @@ type input struct {
 	Name, Base, Protocol, Secret string
 	Provider, Team, Account      int
 	Password, Role, Upstream     string
-	Daily                        *int32
-	Enabled                      *bool
-	// Unlimited removes the daily limit of a team or API key. It cannot be
-	// combined with Daily; setting Daily makes the limit apply again.
-	Unlimited bool
+	dailyLimit
+	Enabled    *bool
+	UseDefault bool
 	// Reset replaces the account password with a random one and returns it.
 	Reset bool
 }
@@ -77,10 +76,14 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 	var err error
 	result := map[string]any{}
 	ctx := r.Context()
-	if v.Team == 0 {
+	kind := r.PathValue("kind")
+	if v.Team == 0 && kind != "keys" {
 		v.Team = 1
 	}
-	kind := r.PathValue("kind")
+	if v.UseDefault && (kind != "keys" || v.Daily != nil || v.Unlimited) {
+		fail(w, 400, "Missing or unsupported setting")
+		return
+	}
 	if v.Unlimited && kind != "teams" && kind != "keys" {
 		fail(w, 400, "Only teams and API keys can be unlimited")
 		return
@@ -90,7 +93,7 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 		g.createAccount(w, r, v)
 		return
 	case "teams":
-		if !limitChoice(w, v) {
+		if !v.dailyLimit.valid(w) {
 			return
 		}
 		err = g.db.QueryRow(ctx, "INSERT INTO team(name,daily) VALUES($1,$2) RETURNING id", v.Name, v.Daily).Scan(&id)
@@ -108,7 +111,7 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 		}
 		err = g.db.QueryRow(ctx, "INSERT INTO models(name,provider,team_id,daily,upstream) VALUES($1,$2,$3,coalesce($4,1000),$5) RETURNING id", v.Name, v.Provider, v.Team, v.Daily, v.Upstream).Scan(&id)
 	case "keys":
-		if !limitChoice(w, v) {
+		if !v.UseDefault && !v.dailyLimit.valid(w) {
 			return
 		}
 		if v.Account < 1 {
@@ -118,7 +121,16 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 		var buf [32]byte
 		rand.Read(buf[:])
 		key := "sk-cm-" + hex.EncodeToString(buf[:])
-		err = g.db.QueryRow(ctx, "INSERT INTO api_keys(name,digest,daily,account,team_id) VALUES($1,$2,$3,$4,(SELECT team_id FROM accounts WHERE id=$4 AND enabled)) RETURNING id", v.Name, digest(key), v.Daily, v.Account).Scan(&id)
+		// Resolve the default and verify the selected team in the same statement.
+		err = g.db.QueryRow(ctx, `INSERT INTO api_keys(name,digest,daily,account,team_id)
+ SELECT $1,$2,CASE WHEN $3 THEN t.default_key_daily ELSE $4 END,a.id,t.id
+ FROM accounts a JOIN team t ON t.id=a.team_id
+ WHERE a.id=$5 AND a.enabled AND ($6::int=0 OR t.id=$6) RETURNING id`,
+			v.Name, digest(key), v.UseDefault, v.Daily, v.Account, v.Team).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			fail(w, 400, "Select an account")
+			return
+		}
 		result["key"] = key
 	default:
 		fail(w, 404, "Unknown resource")
@@ -130,16 +142,6 @@ func (g *gateway) create(w http.ResponseWriter, r *http.Request) {
 	}
 	result["id"] = id
 	send(w, 201, result)
-}
-
-// limitChoice accepts either a positive daily limit or an explicit unlimited
-// flag for a new team or API key.
-func limitChoice(w http.ResponseWriter, v input) bool {
-	if v.Unlimited == (v.Daily != nil) || (v.Daily != nil && *v.Daily <= 0) {
-		fail(w, 400, "Set a positive daily request limit or choose unlimited")
-		return false
-	}
-	return true
 }
 
 func dbError(w http.ResponseWriter, err error) {
@@ -171,7 +173,7 @@ func (g *gateway) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := r.PathValue("kind")
-	if v.Unlimited && kind != "team" && kind != "keys" {
+	if v.Unlimited && kind != "keys" {
 		fail(w, 400, "Only teams and API keys can be unlimited")
 		return
 	}
@@ -181,17 +183,12 @@ func (g *gateway) update(w http.ResponseWriter, r *http.Request) {
 		return
 	case "models":
 		if v.Daily != nil || v.Enabled != nil {
-			g.change(w, r, "UPDATE models SET daily=coalesce($1,daily),enabled=coalesce($2,enabled) WHERE id=$3", v.Daily, v.Enabled, id)
-			return
-		}
-	case "team":
-		if v.Daily != nil || v.Unlimited {
-			g.change(w, r, "UPDATE team SET daily=$1 WHERE id=$2", v.Daily, id)
+			g.change(w, r, "UPDATE models SET daily=coalesce($1,daily),enabled=coalesce($2,enabled) WHERE id=$3 AND ($4::int=0 OR team_id=$4)", v.Daily, v.Enabled, id, v.Team)
 			return
 		}
 	case "keys":
 		if v.Daily != nil || v.Enabled != nil || v.Unlimited {
-			g.change(w, r, "UPDATE api_keys SET daily=CASE WHEN $4 THEN NULL ELSE coalesce($1,daily) END,enabled=coalesce($2,enabled) WHERE id=$3", v.Daily, v.Enabled, id, v.Unlimited)
+			g.change(w, r, "UPDATE api_keys SET daily=CASE WHEN $4 THEN NULL ELSE coalesce($1,daily) END,enabled=coalesce($2,enabled) WHERE id=$3 AND ($5::int=0 OR team_id=$5)", v.Daily, v.Enabled, id, v.Unlimited, v.Team)
 			return
 		}
 	case "providers":

@@ -105,6 +105,8 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	})
 	api := http.NewServeMux()
 	api.HandleFunc("GET /admin/state", g.state)
+	api.HandleFunc("PATCH /admin/team/{id}", g.updateTeam)
+	api.HandleFunc("POST /admin/team/{id}/reset", g.resetUsage)
 	api.HandleFunc("POST /admin/accounts/{id}/unlock", g.unlockAccount)
 	api.HandleFunc("DELETE /admin/accounts/{id}/sessions", g.revokeSessions)
 	api.HandleFunc("POST /admin/chatgpt/login", g.chatgpt)

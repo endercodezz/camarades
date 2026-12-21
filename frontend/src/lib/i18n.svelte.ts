@@ -41,9 +41,18 @@ const ru = {
     "Положите его в переменную окружения CAMARADES_API_KEY.",
   "Reset password": "Сбросить пароль",
   "Send a test request": "Отправьте тестовый запрос",
-  "Shared by every member and key of the team. Resets at 00:00 UTC.":
-    "Общий для всех участников и ключей команды. Сбрасывается в 00:00 UTC.",
+  "Shared by every member and key of the team.":
+    "Общий для всех участников и ключей команды.",
   "Team limit per day": "Лимит команды в сутки",
+  "Team name": "Название команды",
+  "Default for new keys": "Лимит новых ключей",
+  "You can change this limit when issuing a key. Existing keys keep their limits.":
+    "При выдаче ключа лимит можно изменить. Для выданных ключей он останется прежним.",
+  "Resets at 00:00 UTC": "Сброс в 00:00 UTC",
+  "Reset today’s usage": "Сбросить расход за сегодня",
+  "Other counters and request history will stay unchanged.":
+    "Остальные счётчики и история запросов сохранятся.",
+  "No keys in this team.": "В этой команде пока нет ключей.",
   "The new member gets a one-time random password.":
     "Новый участник получит одноразовый случайный пароль.",
   "Their keys move too.": "Его ключи тоже перейдут.",

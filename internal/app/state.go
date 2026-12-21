@@ -9,7 +9,7 @@ import (
 const snapshot = `SELECT json_build_object(
  'chatgpt',ARRAY(SELECT json_build_object('id',id,'name',name,'limits',limits,'checked',checked,'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END,'status',status,'owner',(SELECT name FROM accounts WHERE id=chatgpt_accounts.owner),'team',team_id,'consented',consented) FROM chatgpt_accounts ORDER BY status='pending' DESC, id),
  'team', (SELECT json_build_object('name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END) FROM team WHERE id=1),
- 'teams', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END) FROM team ORDER BY id),
+ 'teams', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'defaultKeyDaily',default_key_daily) FROM team ORDER BY id),
  'accounts', ARRAY(SELECT json_build_object('id',id,'name',name,'team',team_id,'role',role,'enabled',enabled,
    'twoFactor',totp_secret IS NOT NULL,'blockedUntil',CASE WHEN blocked_until>now() THEN blocked_until END,
    'sessions',coalesce(active.total,0))

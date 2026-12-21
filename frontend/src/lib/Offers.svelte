@@ -18,9 +18,17 @@
     accountConsent = $state(false),
     protocol = $state("openai"),
     base = $state(""),
-    secret = $state("");
+    secret = $state(""),
+    modelIDs = $state("");
 
-  async function offer(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+  function pick(id: string) {
+    const ids = modelIDs.split(/[\s,]+/).filter(Boolean);
+    if (!ids.includes(id)) modelIDs = [...ids, id].join(", ");
+  }
+
+  async function offer(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -38,7 +46,7 @@
       })
     ) {
       form.reset();
-      base = secret = "";
+      base = secret = modelIDs = "";
       keyConsent = false;
     }
   }
@@ -48,7 +56,11 @@
       : status === "rejected"
         ? t("Rejected")
         : t("Approved");
-  async function withdraw(kind: "providers" | "chatgpt", id: number, name: string) {
+  async function withdraw(
+    kind: "providers" | "chatgpt",
+    id: number,
+    name: string,
+  ) {
     if (await confirmAction(t("Withdraw") + " " + name + "?"))
       await save("/me/" + kind + "/" + id, "DELETE");
   }
@@ -70,10 +82,11 @@
   </p>
   <form class="inline offer" onsubmit={offer}>
     <label>{t("Name")}<input name="name" required maxlength="160" /></label>
-    <ProviderFields bind:protocol bind:base bind:secret />
+    <ProviderFields {token} {pick} bind:protocol bind:base bind:secret />
     <label>
       {t("Model IDs, comma-separated")}<input
         name="models"
+        bind:value={modelIDs}
         required
         placeholder="gpt-5, gpt-5-mini"
       />

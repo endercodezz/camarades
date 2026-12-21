@@ -94,6 +94,7 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	mux.HandleFunc("POST /auth/logout-others", g.logoutOthers)
 	mux.HandleFunc("POST /auth/password", g.changePassword)
 	mux.HandleFunc("GET /me", g.me)
+	mux.HandleFunc("POST /me/providers/check", g.checkOffer)
 	mux.HandleFunc("POST /me/providers", g.offerProvider)
 	mux.HandleFunc("POST /me/chatgpt/{action}", g.offerChatGPT)
 	mux.HandleFunc("DELETE /me/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +112,8 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	api.HandleFunc("POST /admin/chatgpt/import", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/refresh", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/{decision}", g.decide)
+	api.HandleFunc("POST /admin/providers/check", g.checkProvider)
+	api.HandleFunc("POST /admin/providers/{id}/models", g.providerModels)
 	api.HandleFunc("POST /admin/providers/{id}/{decision}", g.decide)
 	api.HandleFunc("DELETE /admin/chatgpt/{id}", g.deleteChatGPT)
 	api.HandleFunc("PATCH /admin/chatgpt/{id}", g.toggleChatGPT)

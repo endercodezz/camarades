@@ -310,6 +310,17 @@ const ru = {
     "Чтобы подключить модель, сначала добавьте провайдера.",
   "Team member": "Участник команды",
   "Provider name": "Название провайдера",
+  "OpenAI-compatible": "OpenAI-совместимый",
+  "Check connection": "Проверить подключение",
+  "Checking…": "Проверяем…",
+  "Connected. Available models": "Подключено. Доступно моделей",
+  "Select a model": "Выберите модель",
+  "Provider rejected the API key (401/403)":
+    "Провайдер отклонил ключ (401/403). Проверьте ключ и его права.",
+  "Models endpoint not found (404). Check the base URL.":
+    "Путь /models не найден (404). Проверьте базовый URL и версию API.",
+  "Invalid model list": "Провайдер вернул некорректный список моделей",
+  "Provider timed out": "Провайдер не ответил вовремя",
   Protocol: "Протокол",
   "Base URL including version": "Базовый URL с версией API",
   "Provider API key": "API-ключ провайдера",

@@ -4,8 +4,8 @@ import (
 	"camarades/internal/adapter/postgres"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +38,7 @@ func testAccountAccess(t *testing.T, db *postgres.DB, call func(string, string, 
 		call("POST", "/admin/accounts/1/unlock", token, "", 401)
 		call("DELETE", "/admin/accounts/1/sessions", token, "", 401)
 	}
-	for _, token := range []string{"", key, "admin"} {
+	for _, token := range []string{"", key, "not-a-session"} {
 		call("POST", "/auth/logout-others", token, "", 401)
 	}
 	call("DELETE", "/admin/accounts/99999/sessions", manager, "", 404)
@@ -77,7 +77,18 @@ func testAccountAccess(t *testing.T, db *postgres.DB, call func(string, string, 
 	call("GET", "/me", login(), "", 200)
 }
 
-func testLastAdmin(t *testing.T, db *postgres.DB, h http.Handler) {
+// Two administrators disabled at once never leave the gateway without one.
+// The handler is called directly: the race is in the update, not in sign-in.
+func testLastAdmin(t *testing.T, db *postgres.DB) {
+	g := &gateway{db: db}
+	disable := func(id int) int {
+		req := httptest.NewRequest("PATCH", fmt.Sprintf("/admin/accounts/%d", id), strings.NewReader(`{"enabled":false}`))
+		req.SetPathValue("kind", "accounts")
+		req.SetPathValue("id", strconv.Itoa(id))
+		w := httptest.NewRecorder()
+		g.update(w, req)
+		return w.Code
+	}
 	var other int
 	if err := db.QueryRow(t.Context(), "SELECT id FROM accounts WHERE name='other-admin'").Scan(&other); err != nil {
 		t.Fatal(err)
@@ -86,12 +97,8 @@ func testLastAdmin(t *testing.T, db *postgres.DB, h http.Handler) {
 	results := make(chan int, 2)
 	for _, id := range []int{4, other} {
 		go func() {
-			req := httptest.NewRequest("PATCH", fmt.Sprintf("/admin/accounts/%d", id), strings.NewReader(`{"enabled":false}`))
-			req.Header.Set("Authorization", "Bearer admin")
-			w := httptest.NewRecorder()
 			<-start
-			h.ServeHTTP(w, req)
-			results <- w.Code
+			results <- disable(id)
 		}()
 	}
 	close(start)

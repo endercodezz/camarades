@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token, body string, status int) string) {
+func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token, body string, status int) string, admin string) {
 	t.Helper()
 	ctx := context.Background()
 	var seen []string
@@ -68,14 +68,14 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 		t.Fatal("missing Codex provider: ", err)
 	}
 	var account struct{ ID int }
-	if json.Unmarshal([]byte(call("POST", "/admin/accounts", "admin", `{"name":"router","role":"user"}`, 201)), &account) != nil {
+	if json.Unmarshal([]byte(call("POST", "/admin/accounts", admin, `{"name":"router","role":"user"}`, 201)), &account) != nil {
 		t.Fatal("no account")
 	}
 	var key struct{ Key string }
-	if json.Unmarshal([]byte(call("POST", "/admin/keys", "admin", fmt.Sprintf(`{"name":"router","daily":50,"account":%d}`, account.ID), 201)), &key) != nil {
+	if json.Unmarshal([]byte(call("POST", "/admin/keys", admin, fmt.Sprintf(`{"name":"router","daily":50,"account":%d}`, account.ID), 201)), &key) != nil {
 		t.Fatal("no key")
 	}
-	call("POST", "/admin/models", "admin", fmt.Sprintf(`{"name":"chat","provider":%d}`, provider), 201)
+	call("POST", "/admin/models", admin, fmt.Sprintf(`{"name":"chat","provider":%d}`, provider), 201)
 	call("POST", "/v1/chat/completions", key.Key, `{"model":"chat","input":"hi"}`, 400)
 	if list := call("GET", "/v1/models", key.Key, "", 200); !strings.Contains(list, `"responses"`) || !strings.Contains(list, `"chat/completions"`) {
 		t.Fatal("missing model endpoints: ", list)
@@ -124,7 +124,7 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 		t.Fatal("stream failure leaked: ", w.Body.String())
 	}
 	ask(200, true, "two")
-	state := call("GET", "/admin/state", "admin", "", 200)
+	state := call("GET", "/admin/state", admin, "", 200)
 	var snapshot struct {
 		ChatGPT []struct {
 			ID     int
@@ -149,7 +149,7 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 	}
 	for _, id := range ids {
 		call("PATCH", fmt.Sprintf("/admin/chatgpt/%d", id), key.Key, `{"enabled":false}`, 401)
-		call("PATCH", fmt.Sprintf("/admin/chatgpt/%d", id), "admin", `{"enabled":false}`, 204)
+		call("PATCH", fmt.Sprintf("/admin/chatgpt/%d", id), admin, `{"enabled":false}`, 204)
 	}
 	ask(503, true)
 }

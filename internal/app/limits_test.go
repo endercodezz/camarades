@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-func TestDisabledToken(t *testing.T) {
+// A bearer value that is not an administrator session never opens /admin.
+func TestNoStaticAdminToken(t *testing.T) {
 	h := New(nil, Options{Master: "master"})
 	r := httptest.NewRequest("GET", "/admin/state", nil)
 	r.Header.Set("Authorization", "Bearer admin")

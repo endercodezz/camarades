@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func testAnthropicRoute(t *testing.T, db *postgres.DB, call func(method, path, token, body string, status int) string) {
+func testAnthropicRoute(t *testing.T, db *postgres.DB, call func(method, path, token, body string, status int) string, admin string) {
 	t.Helper()
 	var last string
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,12 +47,12 @@ func testAnthropicRoute(t *testing.T, db *postgres.DB, call func(method, path, t
 	}))
 	defer up.Close()
 	var provider struct{ ID int }
-	json.Unmarshal([]byte(call("POST", "/admin/providers", "admin", fmt.Sprintf(`{"name":"Anthropic","protocol":"anthropic","base":"%s/v1","secret":"anthropic-secret"}`, up.URL), 201)), &provider)
-	call("POST", "/admin/models", "admin", fmt.Sprintf(`{"name":"claude","upstream":"claude-upstream","provider":%d}`, provider.ID), 201)
+	json.Unmarshal([]byte(call("POST", "/admin/providers", admin, fmt.Sprintf(`{"name":"Anthropic","protocol":"anthropic","base":"%s/v1","secret":"anthropic-secret"}`, up.URL), 201)), &provider)
+	call("POST", "/admin/models", admin, fmt.Sprintf(`{"name":"claude","upstream":"claude-upstream","provider":%d}`, provider.ID), 201)
 	var account struct{ ID int }
-	json.Unmarshal([]byte(call("POST", "/admin/accounts", "admin", `{"name":"claude-user","role":"user"}`, 201)), &account)
+	json.Unmarshal([]byte(call("POST", "/admin/accounts", admin, `{"name":"claude-user","role":"user"}`, 201)), &account)
 	var key struct{ Key string }
-	if json.Unmarshal([]byte(call("POST", "/admin/keys", "admin", fmt.Sprintf(`{"name":"claude","daily":50,"account":%d}`, account.ID), 201)), &key) != nil || key.Key == "" {
+	if json.Unmarshal([]byte(call("POST", "/admin/keys", admin, fmt.Sprintf(`{"name":"claude","daily":50,"account":%d}`, account.ID), 201)), &key) != nil || key.Key == "" {
 		t.Fatal("no key")
 	}
 	// The gateway must decrypt the secret the admin API stored with the same master key.

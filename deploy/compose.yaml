@@ -57,8 +57,6 @@ services:
       db:
         condition: service_healthy
     environment:
-      # Public hosting: panel access only through accounts with 2FA.
-      ADMIN_TOKEN_ENABLED: "false"
       TRUSTED_PROXY: "${CAMARADES_PROXY_IP:-172.30.47.10}/32"
       HTTP_ADDR: "0.0.0.0:8080"
       POSTGRES_HOST: db

@@ -312,7 +312,7 @@ const ru = {
   ms: "мс",
   "No requests yet. Activity will appear here when a client uses a model.":
     "Запросов пока нет. Они появятся здесь после первого обращения к модели.",
-  "Admin token required": "Требуются права администратора",
+  "Administrator sign-in required": "Войдите как администратор",
   "Invalid JSON": "Некорректный JSON",
   "Name required (max 160 bytes)": "Укажите имя до 160 байт",
   "Check HTTPS base URL, protocol and provider key":

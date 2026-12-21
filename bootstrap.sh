@@ -8,7 +8,6 @@ generate() {
     mv "$1.tmp" "$1"
   fi
 }
-generate /appkeys/ADMIN_TOKEN
 generate /appkeys/MASTER_KEY
 generate /appkeys/POSTGRES_PASSWORD
 cp /appkeys/POSTGRES_PASSWORD /dbkey/password

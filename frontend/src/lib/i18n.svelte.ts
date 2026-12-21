@@ -383,6 +383,10 @@ const ru = {
   "Check linked models and provider": "Проверьте привязку моделей к провайдеру",
   "Database operation failed": "Ошибка базы данных",
   "Invalid ID or daily limit": "Проверьте ID и суточный лимит",
+  "Set a positive daily request limit or choose unlimited":
+    "Укажите положительный суточный лимит или выберите «Без лимита»",
+  "Only teams and API keys can be unlimited":
+    "Без лимита могут быть только команды и API-ключи",
   "Missing or unsupported setting": "Проверьте параметр",
   "Resource not found": "Ресурс не найден",
   "Server busy": "Сервер занят",

@@ -74,13 +74,13 @@ say "Update to this build"
 CAMARADES_BUNDLE="$dist/camarades-deploy.tar.gz" CAMARADES_IMAGE="$image" CAMARADES_VERSION=test sh "$dist/install.sh" update
 ls "$dir"/backups/update-*-v"$version"/camarades.dump >/dev/null 2>&1 || fail "no backup made before the update"
 check "after update"
-test "$(sql -c "SELECT count(*) FROM camarades_migrations WHERE name LIKE '014%'")" = 1 || fail "new migrations not applied"
+test "$(sql -c "SELECT count(*) FROM camarades_migrations WHERE name LIKE '016%'")" = 1 || fail "new migrations not applied"
 
 say "Roll back to $version"
 CAMARADES_YES=1 sh "$dir/install.sh" rollback
 grep -qx "CAMARADES_VERSION=$version" "$dir/.env" || fail "rollback kept the new version"
 check "after rollback"
-test "$(sql -c "SELECT count(*) FROM camarades_migrations WHERE name LIKE '014%'")" = 0 || fail "rollback kept the new schema"
+test "$(sql -c "SELECT count(*) FROM camarades_migrations WHERE name LIKE '016%'")" = 0 || fail "rollback kept the new schema"
 ls "$dir"/backups/rollback-*-vtest/camarades.dump >/dev/null 2>&1 || fail "no backup made before the rollback"
 
 say "Update again"

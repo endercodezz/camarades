@@ -12,7 +12,7 @@
     save,
   }: {
     data: Snapshot;
-    kind: "providers" | "models" | "keys";
+    kind: "providers" | "models";
     save: (path: string, method: string, body?: object) => Promise<boolean>;
   } = $props();
   let name = $state(""),
@@ -22,16 +22,13 @@
     provider = $state<number>(),
     daily = $state(100),
     upstream = $state(""),
-    team = $state(1),
-    account = $state<number>();
+    team = $state(1);
   async function add(e: SubmitEvent) {
     e.preventDefault();
     const payload =
       kind === "providers"
         ? { name, base, protocol, secret }
-        : kind === "models"
-          ? { name, provider, team, upstream, daily }
-          : { name, daily, account };
+        : { name, provider, team, upstream, daily };
     if (await save(kind, "POST", payload)) {
       name = "";
       secret = "";
@@ -43,23 +40,13 @@
 
 {#if kind === "models" && !data.providers.length}
   <p class="empty">{t("Add a provider first to connect a model.")}</p>
-{:else if kind === "keys" && !data.accounts.length}
-  <p>{t("Create accounts in Settings before issuing keys.")}</p>
 {:else}
   <form class="inline" onsubmit={add}>
     <label>
-      {kind === "keys"
-        ? t("Key name")
-        : kind === "models"
-          ? t("Model name")
-          : t("Provider name")}<input
+      {kind === "models" ? t("Model name") : t("Provider name")}<input
         required
         bind:value={name}
-        placeholder={kind === "keys"
-          ? "Alex"
-          : kind === "models"
-            ? "gpt-4.1"
-            : "OpenAI"}
+        placeholder={kind === "models" ? "gpt-4.1" : "OpenAI"}
       />
     </label>
     {#if kind === "providers"}
@@ -82,18 +69,6 @@
           {#each data.teams as g}<option value={g.id}>{g.name}</option>{/each}
         </select>
       </label>
-    {:else}
-      <label>
-        {t("Team member")}<select required bind:value={account}>
-          <option value={undefined} disabled>
-            {t("Select an account")}
-          </option>{#each data.accounts.filter((a) => a.enabled) as a}<option
-              value={a.id}
-            >
-              {a.name} · {data.teams.find((g) => g.id === a.team)?.name}
-            </option>{/each}
-        </select>
-      </label>
     {/if}
     {#if kind !== "providers"}
       <label>
@@ -107,11 +82,9 @@
       </label>
     {/if}
     <button class="primary">
-      <Icon name="plus" size={17} />{kind === "keys"
-        ? t("Issue key")
-        : kind === "models"
-          ? t("Add model")
-          : t("Add provider")}
+      <Icon name="plus" size={17} />{kind === "models"
+        ? t("Add model")
+        : t("Add provider")}
     </button>
   </form>
 {/if}
@@ -134,14 +107,10 @@
                 </code>{:else}{item.name}{/if}{#if "team" in item}<br /><small
                   class="detail"
                 >
-                  {data.teams.find((g) => g.id === item.team)?.name} · {"account" in
-                  item
-                    ? data.accounts.find((a) => a.id === item.account)?.name
-                    : item.provider}
+                  {data.teams.find((g) => g.id === item.team)?.name} · {item.provider}
                 </small>{/if}{#if "owner" in item && item.owner}<br /><small
                   class="detail">{t("Offered by")} {item.owner}</small
-                >{/if}{#if kind === "keys"}
-                · {item.id}{/if}
+                >{/if}
             </td>
             <td
               data-label={"daily" in item ? t("Today / limit") : t("Endpoint")}
@@ -225,7 +194,7 @@
                 >
                   {item.enabled ? t("Disable") : t("Enable")}
                 </button>
-                {#if kind !== "keys"}<button
+                <button
                     aria-label={t("Remove") + " " + item.name}
                     onclick={async () => {
                       if (
@@ -235,7 +204,7 @@
                     }}
                   >
                     <Icon name="trash" size={16} />
-                  </button>{/if}
+                  </button>
               </div>
             </td>
           </tr>
@@ -244,9 +213,7 @@
     </table>
   </div>
 {:else}<p class="empty">
-    {kind === "keys"
-      ? t("No keys issued.")
-      : kind === "models"
-        ? t("No models configured.")
-        : t("No providers configured.")}
+    {kind === "models"
+      ? t("No models configured. Publish one so the team can call it by name.")
+      : t("No providers configured. Connect one with its API key, or approve a member’s offer.")}
   </p>{/if}

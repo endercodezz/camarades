@@ -12,15 +12,48 @@
     refresh,
   }: { data: Snapshot; navigate: (page: number) => void; refresh: Snippet } =
     $props();
-  const next = $derived(
-    !data.providers.length
-      ? 1
-      : !data.models.length
-        ? 2
-        : !data.keys.length
-          ? 3
-          : 0,
-  );
+  // Page numbers follow the navigation in App.svelte.
+  const TEAM = 1,
+    PROVIDERS = 2,
+    ACTIVITY = 3,
+    CHAT = 4,
+    SETTINGS = 5;
+  // The first launch checklist mirrors `camarades doctor`.
+  const steps = $derived([
+    {
+      done: data.providers.some((p) => p.enabled && p.status === "approved"),
+      title: t("Connect a provider"),
+      hint: t("Use an authorized API key and its HTTPS endpoint."),
+      page: PROVIDERS,
+    },
+    {
+      done: data.models.some((m) => m.available),
+      title: t("Publish a model"),
+      hint: t("Use the exact model ID from your provider."),
+      page: PROVIDERS,
+    },
+    {
+      done: data.accounts.some((a) => a.role === "user" && a.enabled),
+      title: t("Add a team member"),
+      hint: t("The new member gets a one-time random password."),
+      page: TEAM,
+    },
+    {
+      done: data.keys.some((k) => k.enabled),
+      title: t("Issue a personal key"),
+      hint: t("Create a key for each team member."),
+      page: TEAM,
+    },
+    {
+      done: data.logs.some((l) => l.status !== null && l.status < 400),
+      title: t("Send a test request"),
+      hint: t(
+        "Paste a personal key into the test chat to check the whole route.",
+      ),
+      page: CHAT,
+    },
+  ]);
+  const next = $derived(steps.findIndex((s) => !s.done));
   const pendingOffers = $derived(
     data.providers.filter((p) => p.status === "pending").length +
       data.chatgpt.filter((c) => c.status === "pending").length,
@@ -29,19 +62,19 @@
     {
       label: t("Enabled providers"),
       value: data.providers.filter((p) => p.enabled).length,
-      page: 1,
+      page: PROVIDERS,
     },
     {
       label: t("Available models"),
       value: data.models.filter((m) => m.available).length,
-      page: 2,
+      page: PROVIDERS,
     },
     {
       label: t("Active keys"),
       value: data.keys.filter((k) => k.enabled).length,
-      page: 3,
+      page: TEAM,
     },
-    { label: t("Teams"), value: data.teams.length, page: 6 },
+    { label: t("Members"), value: data.accounts.length, page: TEAM },
   ]);
 </script>
 
@@ -49,20 +82,18 @@
   <Profile name={data.team.name} subtitle={t("Team")}>
     <p>{t("Gateway administration")}</p>
     <p class="version" title={data.release.repository}>
-      {t("Version")} {data.release.current}
+      {t("Version")}
+      {data.release.current}
     </p>
-    <button onclick={() => navigate(6)}>
-      <Icon name="settings" size={16} />{t("Settings")}
+    <button onclick={() => navigate(TEAM)}>
+      <Icon name="team" size={16} />{t("Team")}
     </button>
     <div class="profile-links">
-      <button onclick={() => navigate(4)}>
-        <Icon name="usage" size={16} />{t("Usage")}
+      <button onclick={() => navigate(ACTIVITY)}>
+        <Icon name="usage" size={16} />{t("Activity")}
       </button>
-      <button onclick={() => navigate(5)}>
-        <Icon name="logs" size={16} />{t("View logs")}
-      </button>
-      <button onclick={() => navigate(7)}>
-        <Icon name="records" size={16} />{t("Data")}
+      <button onclick={() => navigate(SETTINGS)}>
+        <Icon name="settings" size={16} />{t("Settings")}
       </button>
     </div>
   </Profile>
@@ -77,8 +108,8 @@
             )}
           </p>
         </div>
-        <button class="primary" onclick={() => navigate(1)}>
-          {t("Providers")}<Icon name="chevron" size={16} />
+        <button class="primary" onclick={() => navigate(PROVIDERS)}>
+          {t("Providers and models")}<Icon name="chevron" size={16} />
         </button>
       </div>
     {/if}
@@ -127,33 +158,47 @@
         </button>
       {/each}
     </div>
-    {#if next}
-      <div class="setup row">
-        <div>
-          <b>
-            {[
-              t("Connect a provider"),
-              t("Publish a model"),
-              t("Issue a personal key"),
-            ][next - 1]}
-          </b>
-          <p>
-            {[
-              t("Use an authorized API key and its HTTPS endpoint."),
-              t("Use the exact model ID from your provider."),
-              t("Create a key for each team member."),
-            ][next - 1]}
-          </p>
+    {#if next >= 0}
+      <section class="box checklist" aria-labelledby="checklist">
+        <div class="box-title">
+          <b id="checklist">{t("First launch")}</b>
+          <span class="badge">
+            {steps.filter((s) => s.done).length} / {steps.length}
+          </span>
         </div>
-        <button class="primary" onclick={() => navigate(next)}>
-          {[t("Providers"), t("Models"), t("API Keys")][next - 1]}<Icon
-            name="chevron"
-            size={16}
-          />
-        </button>
-      </div>
+        <ol>
+          {#each steps as step, i}
+            <li class={{ done: step.done, current: i === next }}>
+              <span class="mark" aria-hidden="true">
+                {#if step.done}<Icon name="check" size={14} />{:else}{i +
+                    1}{/if}
+              </span>
+              <div>
+                <b>{step.title}</b>
+                <span class="visually-hidden">
+                  · {step.done ? t("Done") : t("To do")}
+                </span>
+                {#if !step.done}<p>{step.hint}</p>{/if}
+              </div>
+              {#if !step.done}
+                <button
+                  class={{ primary: i === next }}
+                  onclick={() => navigate(step.page)}
+                >
+                  {t("Open")}<Icon name="chevron" size={16} />
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      </section>
     {/if}
     <h2>{t("Limits")} · {data.team.name}</h2>
+    <p class="hint">
+      {t(
+        "A request passes only while the team, the model and the key all have requests left. Limits reset at 00:00 UTC.",
+      )}
+    </p>
     <Quotas
       team={data.team}
       models={data.models.filter((m) => m.team === 1 && m.available)}
@@ -161,8 +206,60 @@
     />
     <div class="row section-heading">
       <h2>{t("Recent requests")}</h2>
-      <button onclick={() => navigate(5)}>{t("View logs")}</button>
+      <button onclick={() => navigate(ACTIVITY)}>{t("View logs")}</button>
     </div>
     <Logs entries={data.logs.slice(0, 6)} />
   </div>
 </div>
+
+<style>
+  .checklist ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .checklist li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+  }
+  .checklist li + li {
+    border-top: var(--border);
+  }
+  .checklist li > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .checklist p {
+    margin: 2px 0 0;
+    color: var(--muted);
+  }
+  .mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border: var(--border);
+    border-radius: 50%;
+    font-size: 12px;
+  }
+  .done .mark {
+    color: var(--positive);
+    border-color: currentColor;
+  }
+  .done b {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .current .mark {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  @media (max-width: 480px) {
+    .checklist li {
+      flex-wrap: wrap;
+    }
+  }
+</style>

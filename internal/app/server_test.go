@@ -393,6 +393,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	if err := db.QueryRow(t.Context(), `SELECT NOT EXISTS(SELECT FROM sessions WHERE expires<=now()) AND NOT EXISTS(SELECT FROM requests WHERE model='old') AND EXISTS(SELECT FROM requests WHERE model='demo')`).Scan(&clean); err != nil || !clean {
 		t.Fatal("retention", err)
 	}
+	testTeamMembers(t, db, call, login, root)
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db) })
 	// Either dev4 or other-admin survives the race, so continue as root again.

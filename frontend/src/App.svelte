@@ -4,7 +4,6 @@
   import { SvelteSet } from "svelte/reactivity";
   import { appear } from "./lib/motion";
   import Meter from "./lib/Meter.svelte";
-  import QuotaRow from "./lib/QuotaRow.svelte";
   import IssuedKey from "./lib/IssuedKey.svelte";
   import Topbar from "./lib/Topbar.svelte";
   import Overview from "./lib/Overview.svelte";
@@ -19,29 +18,32 @@
   import Records from "./lib/Records.svelte";
   import Logs from "./lib/Logs.svelte";
   import Resources from "./lib/Resources.svelte";
-  import Teams from "./lib/Teams.svelte";
+  import Team from "./lib/Team.svelte";
   import MemberPage from "./lib/Member.svelte";
   import { request, RequestError, type Snapshot, type Member } from "./lib/api";
   import { createThemeStore } from "./lib/theme.svelte";
   const theme = createThemeStore();
   theme.apply(theme.resolved);
+  // Navigation follows the administrator's tasks, not database tables.
   const pages = $derived([
     t("Overview"),
-    t("Providers"),
-    t("Models"),
-    t("API Keys"),
-    t("Usage"),
-    t("Logs"),
-    t("Settings"),
-    t("Data"),
+    t("Team"),
+    t("Providers and models"),
+    t("Activity"),
     t("Test chat"),
+    t("Settings"),
   ]);
+  const TEAM = 1,
+    PROVIDERS = 2,
+    ACTIVITY = 3,
+    CHAT = 4,
+    SETTINGS = 5;
   let chatKey = $state("");
   let page = $state<number>(0);
   let token = $state(""),
     error = $state(""),
-    issued = $state<{ value: string; page: 3 | 6 }>();
-  const kinds = ["providers", "models", "keys"] as const;
+    // Keys and passwords appear once, on the team page where they were issued.
+    issued = $state<{ value: string; password: boolean }>();
   const visited = new SvelteSet<number>();
   let backwards = $state(false);
   let pending = $state<"Saving…" | "Updating…">();
@@ -95,7 +97,7 @@
   const endpoint = location.origin + "/v1";
   function navigate(n: number) {
     if (page === n) return;
-    if (page === issued?.page) issued = undefined;
+    if (page === TEAM) issued = undefined;
     backwards = n < page;
     visited.add(n);
     page = n;
@@ -137,10 +139,10 @@
           return true;
         }
         if (result?.key) {
-          issued = { value: result.key, page: 3 };
+          issued = { value: result.key, password: false };
           chatKey = result.key;
         }
-        if (result?.password) issued = { value: result.password, page: 6 };
+        if (result?.password) issued = { value: result.password, password: true };
         committed = true;
       }
       if (member) {
@@ -237,7 +239,7 @@
     {token}
     bind:enabled={twoFactor}
     bind:busy={factorBusy}
-    visible={!!member || page === 6}
+    visible={!!member || page === SETTINGS}
   />
   <details class="password">
     <summary>{t("Change my password")}</summary>
@@ -369,17 +371,15 @@
       </div>
     {/if}
     {#if issued}
-      {#if page === issued.page}
+      {#if page === TEAM}
         {#key issued}<IssuedKey
             secret={issued.value}
-            password={issued.page === 6}
+            password={issued.password}
             dismiss={() => (issued = undefined)}
           />{/key}
       {:else}
-        <button class="primary" onclick={() => navigate(issued!.page)}>
-          {issued.page === 6 ? t("Password ready") : t("Key ready")} · {pages[
-            issued.page
-          ]}
+        <button class="primary" onclick={() => navigate(TEAM)}>
+          {issued.password ? t("Password ready") : t("Key ready")} · {pages[TEAM]}
         </button>
       {/if}
     {/if}
@@ -389,23 +389,29 @@
       </div>
     {/if}
     <!-- Retain form controls and drafts across navigation and refreshes. -->
-    {#each kinds as kind, i}
-      {#if visited.has(i + 1)}
-        <fieldset class="panel" hidden={page !== i + 1} disabled={saving}>
-          {#if kind === "providers"}
-            <ChatGPT
-              {token}
-              accounts={data.chatgpt}
-              {save}
-              active={page === 1}
-            />
-          {/if}
-          <h2>{[t("Add provider"), t("Add model"), t("Issue key")][i]}</h2>
-          <Resources {data} {save} {kind} />
-        </fieldset>
-      {/if}
-    {/each}
-    {#if page === 4}
+    {#if visited.has(TEAM)}
+      <fieldset class="panel" hidden={page !== TEAM} disabled={saving}>
+        <Team {data} {save} />
+      </fieldset>
+    {/if}
+    {#if visited.has(PROVIDERS)}
+      <fieldset class="panel" hidden={page !== PROVIDERS} disabled={saving}>
+        <ChatGPT
+          {token}
+          accounts={data.chatgpt}
+          {save}
+          active={page === PROVIDERS}
+        />
+        <h2>{t("Add provider")}</h2>
+        <Resources {data} {save} kind="providers" />
+        <h2>{t("Add model")}</h2>
+        <p class="hint">
+          {t("A model is the name the team uses in requests. It points to a provider and has its own daily limit.")}
+        </p>
+        <Resources {data} {save} kind="models" />
+      </fieldset>
+    {/if}
+    {#if page === ACTIVITY}
       <div class="panel">
         <h2>{t("Requests over seven days · UTC")}</h2>
         {#each data.usage as day (day.date)}
@@ -419,35 +425,16 @@
             </span>
           </div>
         {/each}
-        <h2>{t("Personal limits today")}</h2>
-        <div class="box quotas">
-          {#each data.keys as k (k.id)}<QuotaRow
-              name={k.name}
-              used={k.used}
-              daily={k.daily}
-              icon="key"
-              id={k.id}
-            />{:else}<p>{t("No keys issued.")}</p>{/each}
-        </div>
-      </div>
-    {:else if page === 5}
-      <div class="panel">
         <h2>{t("Last 100 requests")}</h2>
         <Logs entries={data.logs} filter />
       </div>
     {/if}
-    {#if page === 8}
+    {#if page === CHAT}
       <section class="panel box"><Chat bind:key={chatKey} /></section>
     {/if}
-    {#if visited.has(7)}
-      <fieldset class="panel" hidden={page !== 7} disabled={saving}>
-        <Records {data} {save} />
-      </fieldset>
-    {/if}
-    {#if visited.has(6)}
-      <fieldset class="panel settings" hidden={page !== 6} disabled={saving}>
+    {#if visited.has(SETTINGS)}
+      <fieldset class="panel settings" hidden={page !== SETTINGS} disabled={saving}>
         {@render passwordForm()}
-        <Teams {save} {data} />
         <h2>{t("Client base URL")}</h2>
         <code>{endpoint}</code>
         <p>
@@ -466,6 +453,13 @@
             </option><option value="dark">{t("Dark")}</option>
           </select>
         </label>
+        <details class="records">
+          <summary><h2>{t("Data")}</h2></summary>
+          <p class="hint">
+            {t("Every key, model, provider and team in one table, for search and bulk checks.")}
+          </p>
+          <Records {data} {save} />
+        </details>
       </fieldset>
     {/if}
   </main>

@@ -1,4 +1,68 @@
 const ru = {
+  "A model is the name the team uses in requests. It points to a provider and has its own daily limit.":
+    "Модель — это имя, по которому команда обращается в запросах. Она указывает на провайдера и имеет свой суточный лимит.",
+  "A request passes only while the team, the model and the key all have requests left. Limits reset at 00:00 UTC.":
+    "Запрос проходит, только пока остаток есть и у команды, и у модели, и у ключа. Лимиты сбрасываются в 00:00 UTC.",
+  "Activity":
+    "Активность",
+  "Add a team member":
+    "Добавьте участника",
+  "Change role":
+    "Сменить роль",
+  "Connect a client":
+    "Подключение клиента",
+  "Done":
+    "Готово",
+  "Every key, model, provider and team in one table, for search and bulk checks.":
+    "Все ключи, модели, провайдеры и команды в одной таблице — для поиска и проверки.",
+  "First launch":
+    "Первый запуск",
+  "Members":
+    "Участники",
+  "Move to team":
+    "Перевести в команду",
+  "No keys yet. Issue one so the member can call the API.":
+    "Ключей пока нет. Выпустите ключ, чтобы участник мог обращаться к API.",
+  "No members in this team yet. Add one above: they sign in with a one-time password and get personal keys here.":
+    "В этой команде пока нет участников. Добавьте участника выше: он войдёт по одноразовому паролю, а личные ключи вы выпустите здесь.",
+  "No members match the search.":
+    "По запросу никого не нашлось.",
+  "No models configured. Publish one so the team can call it by name.":
+    "Моделей пока нет. Опубликуйте модель, чтобы команда могла обращаться к ней по имени.",
+  "No providers configured. Connect one with its API key, or approve a member’s offer.":
+    "Провайдеров пока нет. Подключите провайдера по API-ключу или одобрите предложение участника.",
+  "Open":
+    "Открыть",
+  "Paste a personal key into the test chat to check the whole route.":
+    "Вставьте личный ключ в тестовый чат, чтобы проверить весь путь запроса.",
+  "Providers and models":
+    "Провайдеры и модели",
+  "Put it in the CAMARADES_API_KEY environment variable.":
+    "Положите его в переменную окружения CAMARADES_API_KEY.",
+  "Reset password":
+    "Сбросить пароль",
+  "Send a test request":
+    "Отправьте тестовый запрос",
+  "Shared by every member and key of the team. Resets at 00:00 UTC.":
+    "Общий для всех участников и ключей команды. Сбрасывается в 00:00 UTC.",
+  "Team limit per day":
+    "Лимит команды в сутки",
+  "The new member gets a one-time random password.":
+    "Новый участник получит одноразовый случайный пароль.",
+  "Their keys move too.":
+    "Его ключи тоже перейдут.",
+  "To do":
+    "Не сделано",
+  "Use the key you saved when it was issued. Camarades cannot show it again.":
+    "Используйте ключ, который вы сохранили при выдаче. Camarades не может показать его повторно.",
+  "You have no API key yet. Ask your administrator to issue one.":
+    "У вас пока нет API-ключа. Попросите администратора выпустить его.",
+  "You’ll see the new password once.":
+    "Новый пароль будет показан один раз.",
+  "Cannot remove the role of the last active administrator":
+    "Нельзя снять роль с последнего активного администратора",
+  "Team not found":
+    "Команда не найдена",
   "Privacy and cookies": "Конфиденциальность и cookies",
   "Terms of use": "Условия использования",
   "Camarades uses no cookies. Your browser saves the language, theme and notice dismissal. The dashboard token stays in memory until you sign out or reload.":
@@ -213,7 +277,6 @@ const ru = {
     "Выберите другой пароль (от 12 символов, до 1024 байт)",
   "Add team": "Добавить команду",
   "New team": "Новая команда",
-  Accounts: "Учётные записи",
   User: "Пользователь",
   Administrator: "Администратор",
   Role: "Роль",
@@ -229,16 +292,12 @@ const ru = {
   "Select an account": "Выберите аккаунт",
   "Model name": "Имя модели",
   "Upstream ID (optional)": "ID у провайдера (необязательно)",
-  "Create accounts in Settings before issuing keys.":
-    "Сначала создайте учётные записи в настройках.",
   "Gateway sign-in": "Вход в Camarades",
   "Key name": "Имя ключа",
   Overview: "Обзор",
   Providers: "Провайдеры",
   Models: "Модели",
   "API Keys": "API-ключи",
-  Usage: "Расход",
-  Logs: "Журнал",
   Settings: "Настройки",
   "Switch theme": "Сменить тему",
   "Gateway administration": "Управление шлюзом",
@@ -266,7 +325,6 @@ const ru = {
   "View logs": "Открыть журнал",
   "Requests over seven days · UTC": "Запросы за семь дней · UTC",
   Failed: "Ошибки",
-  "Personal limits today": "Личные лимиты за сегодня",
   "No keys issued.": "Ключи ещё не выданы.",
   "Last 100 requests": "Последние 100 запросов",
   "Client base URL": "Базовый адрес для клиентов",
@@ -302,7 +360,6 @@ const ru = {
   Disable: "Отключить",
   Enable: "Включить",
   Remove: "Удалить",
-  "No providers configured.": "Нет провайдеров.",
   "No models configured.": "Нет моделей.",
   Time: "Время",
   Key: "Ключ",

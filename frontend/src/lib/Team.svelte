@@ -1,0 +1,475 @@
+<script lang="ts">
+  import { confirmAction } from "./Confirmation.svelte";
+  import type { Snapshot } from "./api";
+  import { locale, t } from "./i18n.svelte";
+  import Icon from "./Icon.svelte";
+  import QuotaRow from "./QuotaRow.svelte";
+  import { addedRows } from "./motion";
+  // Everything an administrator does with people: teams, members, their roles,
+  // sign-in state and personal keys.
+  const highlight = addedRows();
+  let {
+    data,
+    save,
+  }: {
+    data: Snapshot;
+    save: (path: string, method: string, body?: object) => Promise<boolean>;
+  } = $props();
+  let selected = $state(1),
+    query = $state(""),
+    issuing = $state<number>(),
+    keyName = $state(""),
+    keyDaily = $state(100),
+    member = $state(""),
+    role = $state("user"),
+    group = $state(""),
+    groupDaily = $state(1000);
+  const team = $derived(
+    data.teams.find((g) => g.id === selected) ?? data.teams[0],
+  );
+  const inTeam = $derived(data.accounts.filter((a) => a.team === team?.id));
+  const members = $derived(
+    inTeam.filter((a) =>
+      a.name.toLowerCase().includes(query.trim().toLowerCase()),
+    ),
+  );
+  const keysOf = (id: number) => data.keys.filter((k) => k.account === id);
+  type Account = Snapshot["accounts"][number];
+
+  // A select only changes after confirmation; otherwise it returns to the saved value.
+  async function choose(
+    e: Event & { currentTarget: HTMLSelectElement },
+    question: string,
+    path: string,
+    body: object,
+    saved: string,
+  ) {
+    const field = e.currentTarget;
+    if (!(await confirmAction(question)) || !(await save(path, "PATCH", body)))
+      field.value = saved;
+  }
+  async function act(
+    question: string,
+    path: string,
+    method: string,
+    body?: object,
+  ) {
+    if (await confirmAction(question)) await save(path, method, body);
+  }
+  function startKey(a: Account) {
+    issuing = a.id;
+    keyName = a.name;
+  }
+</script>
+
+<div class="team-switch inline">
+  <label>
+    {t("Team")}<select bind:value={selected} onchange={() => (query = "")}>
+      {#each data.teams as g (g.id)}<option value={g.id}>
+          {g.name} · {data.accounts.filter((a) => a.team === g.id).length}
+        </option>{/each}
+    </select>
+  </label>
+  <details class="new-team">
+    <summary>{t("New team")}</summary>
+    <form
+      class="inline"
+      onsubmit={async (e) => {
+        e.preventDefault();
+        if (await save("teams", "POST", { name: group, daily: groupDaily }))
+          group = "";
+      }}
+    >
+      <label>
+        {t("Name")}<input required maxlength="160" bind:value={group} />
+      </label>
+      <label>
+        {t("Requests per day")}<input
+          type="number"
+          min="1"
+          required
+          bind:value={groupDaily}
+        />
+      </label>
+      <button>{t("Add team")}</button>
+    </form>
+  </details>
+</div>
+
+{#if team}
+  <section class="box quotas">
+    <div class="box-title">
+      <Icon name="team" size={16} /><b>{team.name}</b>
+      <span class="badge">{inTeam.length}</span>
+    </div>
+    <QuotaRow
+      name={t("Team requests today")}
+      used={team.used}
+      daily={team.daily}
+      icon="usage"
+    />
+    <form
+      class="row-form limit"
+      onsubmit={(e) => {
+        e.preventDefault();
+        save("team/" + team.id, "PATCH", {
+          daily: Number(new FormData(e.currentTarget).get("daily")),
+        });
+      }}
+    >
+      <label>
+        {t("Team limit per day")}<input
+          required
+          type="number"
+          name="daily"
+          min="1"
+          value={team.daily}
+        />
+        <span class="hint">
+          {t(
+            "Shared by every member and key of the team. Resets at 00:00 UTC.",
+          )}
+        </span>
+      </label>
+      <button>{t("Save")}</button>
+    </form>
+  </section>
+
+  <h2>{t("Members")}</h2>
+  <form
+    class="inline"
+    onsubmit={async (e) => {
+      e.preventDefault();
+      if (
+        await save("accounts", "POST", { name: member, team: team.id, role })
+      ) {
+        member = "";
+        role = "user";
+      }
+    }}
+  >
+    <label>
+      {t("Username")}<input
+        required
+        autocomplete="off"
+        maxlength="160"
+        bind:value={member}
+      />
+      <span class="hint">
+        {t("The new member gets a one-time random password.")}
+      </span>
+    </label>
+    <label>
+      {t("Role")}<select bind:value={role}>
+        <option value="user">{t("User")}</option>
+        <option value="admin">{t("Administrator")}</option>
+      </select>
+    </label>
+    <button class="primary">
+      <Icon name="plus" size={16} />{t("Add user")}
+    </button>
+  </form>
+  {#if inTeam.length > 4}
+    <label class="search">
+      {t("Search by name")}<input type="search" bind:value={query} />
+    </label>
+  {/if}
+
+  {#each members as a (a.id)}
+    <article class="box member" {@attach highlight}>
+      <div class="box-title">
+        <b>{a.name}</b>
+        <span class="badge">
+          {a.role === "admin" ? t("Administrator") : t("User")}
+        </span>
+        <span class={["status", { enabled: a.enabled }]}>
+          {a.enabled ? t("Enabled") : t("Disabled")}
+        </span>
+        {#if a.twoFactor}<span class="badge">2FA</span>{/if}
+        {#if a.blockedUntil}
+          <span class="badge warn">
+            {t("Sign-in blocked until")}&nbsp;<time datetime={a.blockedUntil}>
+              {new Date(a.blockedUntil).toLocaleTimeString(locale.code, {
+                hour12: false,
+              })}
+            </time>
+          </span>
+        {/if}
+        <small class="detail">{t("Active sessions")} · {a.sessions}</small>
+      </div>
+      {#each keysOf(a.id) as k (k.id)}
+        <div class={["key", { off: !k.enabled }]}>
+          <QuotaRow
+            name={k.name}
+            used={k.used}
+            daily={k.daily}
+            icon="key"
+            id={k.id}
+          />
+          <form
+            class="row-form limit"
+            onsubmit={(e) => {
+              e.preventDefault();
+              save("keys/" + k.id, "PATCH", {
+                daily: Number(new FormData(e.currentTarget).get("daily")),
+              });
+            }}
+          >
+            <input
+              aria-label={t("Daily limit for") + " " + k.name}
+              name="daily"
+              type="number"
+              min="1"
+              required
+              value={k.daily}
+            /><button>{t("Save")}</button>
+            <button
+              type="button"
+              onclick={() =>
+                act(
+                  (k.enabled ? t("Disable") : t("Enable")) +
+                    " · " +
+                    k.name +
+                    " #" +
+                    k.id +
+                    "?",
+                  "keys/" + k.id,
+                  "PATCH",
+                  { enabled: !k.enabled },
+                )}
+            >
+              {k.enabled ? t("Disable") : t("Enable")}
+            </button>
+          </form>
+        </div>
+      {:else}
+        <p class="note">
+          {t("No keys yet. Issue one so the member can call the API.")}
+        </p>
+      {/each}
+      {#if issuing === a.id}
+        <form
+          class="row-form issue"
+          onsubmit={async (e) => {
+            e.preventDefault();
+            if (
+              await save("keys", "POST", {
+                name: keyName,
+                daily: keyDaily,
+                account: a.id,
+              })
+            )
+              issuing = undefined;
+          }}
+        >
+          <label>
+            {t("Key name")}<input
+              required
+              maxlength="160"
+              bind:value={keyName}
+            />
+          </label>
+          <label>
+            {t("Requests per day")}<input
+              type="number"
+              min="1"
+              required
+              bind:value={keyDaily}
+            />
+          </label>
+          <button class="primary">{t("Issue key")}</button>
+          <button type="button" onclick={() => (issuing = undefined)}>
+            {t("Cancel")}
+          </button>
+        </form>
+      {/if}
+      <div class="actions">
+        {#if issuing !== a.id && a.enabled}
+          <button onclick={() => startKey(a)}>
+            <Icon name="key" size={16} />{t("Issue key")}
+          </button>
+        {/if}
+        <label>
+          {t("Role")}<select
+            value={a.role}
+            onchange={(e) =>
+              choose(
+                e,
+                t("Change role") + " · " + a.name + "?",
+                "accounts/" + a.id,
+                { role: e.currentTarget.value },
+                a.role,
+              )}
+          >
+            <option value="user">{t("User")}</option>
+            <option value="admin">{t("Administrator")}</option>
+          </select>
+        </label>
+        {#if data.teams.length > 1}
+          <label>
+            {t("Move to team")}<select
+              value={String(a.team)}
+              onchange={(e) =>
+                choose(
+                  e,
+                  t("Move to team") +
+                    " · " +
+                    a.name +
+                    " → " +
+                    data.teams.find(
+                      (g) => String(g.id) === e.currentTarget.value,
+                    )?.name +
+                    "? " +
+                    t("Their keys move too."),
+                  "accounts/" + a.id,
+                  { team: Number(e.currentTarget.value) },
+                  String(a.team),
+                )}
+            >
+              {#each data.teams as g (g.id)}<option value={String(g.id)}>
+                  {g.name}
+                </option>{/each}
+            </select>
+          </label>
+        {/if}
+        <button
+          onclick={() =>
+            act(
+              t("Reset password") +
+                " · " +
+                a.name +
+                "? " +
+                t("You’ll see the new password once."),
+              "accounts/" + a.id,
+              "PATCH",
+              { reset: true },
+            )}
+        >
+          {t("Reset password")}
+        </button>
+        {#if a.blockedUntil}
+          <button
+            onclick={() =>
+              act(
+                t("Unlock sign-in") + " · " + a.name + "?",
+                "accounts/" + a.id + "/unlock",
+                "POST",
+              )}
+          >
+            {t("Unlock sign-in")}
+          </button>
+        {/if}
+        {#if a.sessions > 0}
+          <button
+            onclick={() =>
+              act(
+                t("Sign out everywhere") + " · " + a.name + "?",
+                "accounts/" + a.id + "/sessions",
+                "DELETE",
+              )}
+          >
+            {t("Sign out everywhere")}
+          </button>
+        {/if}
+        <button
+          class={{ danger: a.enabled }}
+          onclick={() =>
+            act(
+              (a.enabled ? t("Disable") : t("Enable")) + " · " + a.name + "?",
+              "accounts/" + a.id,
+              "PATCH",
+              { enabled: !a.enabled },
+            )}
+        >
+          {a.enabled ? t("Disable") : t("Enable")}
+        </button>
+      </div>
+    </article>
+  {:else}
+    <p class="empty">
+      {query
+        ? t("No members match the search.")
+        : t(
+            "No members in this team yet. Add one above: they sign in with a one-time password and get personal keys here.",
+          )}
+    </p>
+  {/each}
+{/if}
+
+<style>
+  .team-switch {
+    align-items: end;
+  }
+  .new-team summary {
+    cursor: pointer;
+    padding-block: 8px;
+  }
+  .member {
+    margin-top: 12px;
+  }
+  .member .box-title {
+    flex-wrap: wrap;
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-right: 16px;
+  }
+  .key :global(.quota) {
+    flex: 1 1 18rem;
+  }
+  .key > .row-form {
+    padding-left: 16px;
+  }
+  .key.off {
+    opacity: 0.6;
+  }
+  .limit input {
+    width: 7rem;
+  }
+  .row-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+  }
+  .row-form label {
+    flex: 1 1 152px;
+  }
+  .quotas > .row-form,
+  .issue,
+  .note,
+  .actions {
+    padding: 12px 16px;
+  }
+  .quotas > .row-form,
+  .issue,
+  .actions {
+    border-top: var(--border);
+  }
+  .note {
+    margin: 0;
+    color: var(--muted);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+  }
+  .actions label {
+    display: grid;
+    gap: 4px;
+  }
+  .search {
+    display: grid;
+    gap: 4px;
+    max-width: 20rem;
+    margin-top: 12px;
+  }
+  .warn {
+    color: var(--error);
+  }
+</style>

@@ -22,7 +22,7 @@
 
 <div class="quota" {...rest}>
   <Icon name={icon} size={16} />
-  <b>{name}{#if id !== undefined} · {id}{/if}</b>
+  <b>{id === undefined ? name : `${name} · ${id}`}</b>
   <Meter label={name} max={daily} value={used} />
   <span>{n(used)} / {n(daily)}</span>
   <small>{n(Math.max(0, daily - used))} {t("left")}</small>

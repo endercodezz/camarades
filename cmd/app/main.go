@@ -3,6 +3,7 @@ package main
 import (
 	"camarades/internal/adapter/postgres"
 	"camarades/internal/app"
+	"camarades/internal/codex"
 	"camarades/internal/release"
 	"context"
 	"errors"
@@ -92,6 +93,7 @@ func main() {
 			log.Fatal("invalid UPDATE_CHECK")
 		}
 	}
+	codex.Clean()
 	repo := ""
 	if check {
 		repo = release.Repository(os.Getenv("UPDATE_REPOSITORY"))

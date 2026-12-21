@@ -121,6 +121,17 @@ func (c *rpc) login(show func(Prompt) error) error {
 	return unavailable
 }
 
+// Clean removes homes left by a CLI run the previous process could not finish.
+// Call it before serving: a running login keeps its credentials in such a home.
+func Clean() {
+	left, _ := filepath.Glob(filepath.Join(os.TempDir(), homePrefix+"*"))
+	for _, home := range left {
+		_ = os.RemoveAll(home)
+	}
+}
+
+const homePrefix = "camarades-codex-"
+
 // Run starts a device login when raw is nil, otherwise it checks an existing cache.
 func Run(ctx context.Context, raw []byte, show func(Prompt) error) (Result, error) {
 	return run(ctx, raw, show, false)
@@ -136,7 +147,7 @@ func Renew(ctx context.Context, raw []byte) (Result, error) {
 
 func run(ctx context.Context, raw []byte, show func(Prompt) error, renew bool) (Result, error) {
 	var result Result
-	home, err := os.MkdirTemp("", "camarades-codex-*")
+	home, err := os.MkdirTemp("", homePrefix+"*")
 	if err != nil {
 		return result, unavailable
 	}

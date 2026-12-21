@@ -8,12 +8,14 @@
     path,
     base,
     secret,
+    consent,
     pick,
   }: {
     token: string;
     path: string;
     base?: string;
     secret?: string;
+    consent?: boolean;
     pick?: (id: string) => void;
   } = $props();
 
@@ -32,7 +34,7 @@
         token,
         path,
         "POST",
-        { base, secret },
+        { base, secret, consent },
         controller.signal,
       );
     } catch (e) {
@@ -45,7 +47,7 @@
 
 <button
   type="button"
-  disabled={busy || base === "" || secret === ""}
+  disabled={busy || base === "" || secret === "" || consent === false}
   onclick={check}
 >
   {busy ? t("Checking…") : t("Check connection")}

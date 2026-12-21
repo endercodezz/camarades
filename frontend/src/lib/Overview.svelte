@@ -56,6 +56,7 @@
   const next = $derived(steps.findIndex((s) => !s.done));
   const pendingOffers = $derived(
     data.providers.filter((p) => p.status === "pending").length +
+      data.gemini.filter((c) => c.status === "pending").length +
       data.chatgpt.filter((c) => c.status === "pending").length,
   );
   const counters = $derived([
@@ -104,7 +105,7 @@
           <b>{t("Offers awaiting approval")} · {pendingOffers}</b>
           <p>
             {t(
-              "Members offered provider keys or ChatGPT accounts. Check the address before approving: team requests will be sent there.",
+              "Members offered provider keys or accounts. Check the destination before approving.",
             )}
           </p>
         </div>

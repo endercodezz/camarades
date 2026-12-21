@@ -60,7 +60,7 @@ func (g *gateway) connectChatGPT(w http.ResponseWriter, r *http.Request, device 
 			fail(w, 400, "Enter an account label")
 			return
 		}
-		if from != nil && !input.Consent {
+		if !input.Consent {
 			fail(w, 400, "Confirm the sharing terms")
 			return
 		}
@@ -121,7 +121,7 @@ func (g *gateway) connectChatGPT(w http.ResponseWriter, r *http.Request, device 
 		err = g.db.QueryRow(ctx, `INSERT INTO chatgpt_accounts(name,sealed,limits,owner,team_id,status,consented)
  VALUES($1,$2,$3,$4,$5,'pending',now()) RETURNING id`, name, sealed, result.Limits, from.id, from.team).Scan(&id)
 	} else if id == 0 {
-		err = g.db.QueryRow(ctx, "INSERT INTO chatgpt_accounts(name,sealed,limits) VALUES($1,$2,$3) RETURNING id", name, sealed, result.Limits).Scan(&id)
+		err = g.db.QueryRow(ctx, "INSERT INTO chatgpt_accounts(name,sealed,limits,consented) VALUES($1,$2,$3,now()) RETURNING id", name, sealed, result.Limits).Scan(&id)
 	} else {
 		err = g.db.QueryRow(ctx, "UPDATE chatgpt_accounts SET sealed=$1,limits=$2,checked=now(),blocked_until=NULL WHERE id=$3 AND sealed=$4 RETURNING id", sealed, result.Limits, id, previous).Scan(&id)
 	}

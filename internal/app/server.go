@@ -20,8 +20,10 @@ import (
 )
 
 type gateway struct {
-	codexSlot chan struct{}
-	runCodex  func(context.Context, []byte, func(codex.Prompt) error) (codex.Result, error)
+	google        GoogleOAuth
+	geminiRefresh chan struct{}
+	codexSlot     chan struct{}
+	runCodex      func(context.Context, []byte, func(codex.Prompt) error) (codex.Result, error)
 	// Token rotation must not wait for a device login holding codexSlot.
 	refreshSlot chan struct{}
 	renewCodex  func(context.Context, []byte) (codex.Result, error)
@@ -45,6 +47,7 @@ func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 
 // Options configure the gateway handler.
 type Options struct {
+	Google GoogleOAuth
 	// Master encrypts provider keys and TOTP secrets.
 	Master string
 	// UI is the panel directory; empty disables the panel.
@@ -74,6 +77,8 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 		panic(err)
 	}
 	g := &gateway{proxy: o.Proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew, release: o.Updates, requireFactor: production}
+	g.google = o.Google
+	g.geminiRefresh = make(chan struct{}, 1)
 	if !production {
 		g.loginLimit = 1000
 	}
@@ -93,12 +98,14 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	mux.HandleFunc("POST /auth/logout", g.logout)
 	mux.HandleFunc("POST /auth/logout-others", g.logoutOthers)
 	mux.HandleFunc("POST /auth/password", g.changePassword)
+	mux.HandleFunc("GET /auth/gemini/callback", g.finishGemini)
 	mux.HandleFunc("GET /me", g.me)
 	mux.HandleFunc("POST /me/providers/check", g.checkOffer)
 	mux.HandleFunc("POST /me/providers", g.offerProvider)
 	mux.HandleFunc("POST /me/chatgpt/{action}", g.offerChatGPT)
+	mux.HandleFunc("POST /me/gemini/login", g.startGemini)
 	mux.HandleFunc("DELETE /me/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if kind := r.PathValue("kind"); kind != "providers" && kind != "chatgpt" {
+		if kind := r.PathValue("kind"); kind != "providers" && kind != "chatgpt" && kind != "gemini" {
 			fail(w, 404, "Unknown resource")
 			return
 		}
@@ -112,6 +119,8 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	api.HandleFunc("POST /admin/chatgpt/import", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/refresh", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/{decision}", g.decide)
+	api.HandleFunc("POST /admin/gemini/login", g.startGemini)
+	api.HandleFunc("POST /admin/gemini/{id}/{decision}", g.decide)
 	api.HandleFunc("POST /admin/providers/check", g.checkProvider)
 	api.HandleFunc("POST /admin/providers/{id}/models", g.providerModels)
 	api.HandleFunc("POST /admin/providers/{id}/{decision}", g.decide)

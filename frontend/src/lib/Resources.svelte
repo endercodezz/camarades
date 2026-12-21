@@ -19,6 +19,7 @@
     save: (path: string, method: string, body?: object) => Promise<boolean>;
   } = $props();
   let name = $state(""),
+    consent = $state(false),
     base = $state(""),
     protocol = $state("openai"),
     secret = $state(""),
@@ -31,12 +32,13 @@
     e.preventDefault();
     const payload =
       kind === "providers"
-        ? { name, base, protocol, secret }
+        ? { name, base, protocol, secret, consent }
         : { name, provider, team, upstream, daily };
     if (await save(kind, "POST", payload)) {
       name = "";
       secret = "";
       base = "";
+      consent = false;
       upstream = "";
     }
   }
@@ -46,16 +48,12 @@
   <p class="empty">{t("Add a provider first to connect a model.")}</p>
 {:else}
   <form class="inline" onsubmit={add}>
-    <label>
-      {kind === "models" ? t("Model name") : t("Provider name")}<input
-        required
-        bind:value={name}
-        placeholder={kind === "models" ? "gpt-4.1" : "OpenAI"}
-      />
-    </label>
     {#if kind === "providers"}
-      <ProviderFields {token} bind:protocol bind:base bind:secret />
+      <ProviderFields {token} bind:name bind:consent bind:protocol bind:base bind:secret />
     {:else if kind === "models"}
+      <label>
+        {t("Model name")}<input required bind:value={name} placeholder="gpt-4.1" />
+      </label>
       <label>
         {t("Provider")}<select
           required
@@ -101,7 +99,7 @@
         <span class="hint">{t("Set a positive daily request limit")}</span>
       </label>
     {/if}
-    <button class="primary">
+    <button class="primary" disabled={kind === "providers" && !consent}>
       <Icon name="plus" size={17} />{kind === "models"
         ? t("Add model")
         : t("Add provider")}

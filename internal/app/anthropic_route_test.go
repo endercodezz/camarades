@@ -47,7 +47,7 @@ func testAnthropicRoute(t *testing.T, db *postgres.DB, call func(method, path, t
 	}))
 	defer up.Close()
 	var provider struct{ ID int }
-	json.Unmarshal([]byte(call("POST", "/admin/providers", admin, fmt.Sprintf(`{"name":"Anthropic","protocol":"anthropic","base":"%s/v1","secret":"anthropic-secret"}`, up.URL), 201)), &provider)
+	json.Unmarshal([]byte(call("POST", "/admin/providers", admin, fmt.Sprintf(`{"name":"Anthropic","protocol":"anthropic","base":"%s/v1","secret":"anthropic-secret","consent":true}`, up.URL), 201)), &provider)
 	call("POST", "/admin/models", admin, fmt.Sprintf(`{"name":"claude","upstream":"claude-upstream","provider":%d}`, provider.ID), 201)
 	var account struct{ ID int }
 	json.Unmarshal([]byte(call("POST", "/admin/accounts", admin, `{"name":"claude-user","role":"user"}`, 201)), &account)

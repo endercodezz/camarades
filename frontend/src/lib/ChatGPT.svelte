@@ -13,7 +13,6 @@
     accounts,
     save,
     endpoint = "/admin/chatgpt/",
-    consent = false,
   }: {
     token: string;
     active: boolean;
@@ -21,10 +20,10 @@
     save: (path?: string, method?: string, body?: object) => Promise<boolean>;
     // Members connect through their own endpoint and must accept the terms.
     endpoint?: string;
-    consent?: boolean;
   } = $props();
   const member = $derived(endpoint !== "/admin/chatgpt/");
   let name = $state(""),
+    consent = $state(false),
     error = $state(""),
     code = $state(""),
     url = $state("");
@@ -62,7 +61,7 @@
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(member ? { name, auth, consent } : { name, auth }),
+        body: JSON.stringify({ name, auth, consent }),
         signal: control.signal,
       });
       if (!response.ok) throw new Error((await response.json()).error.message);
@@ -88,7 +87,10 @@
             code = event.code;
           }
           if (event.id) {
-            if (!path.endsWith("/refresh")) name = "";
+            if (!path.endsWith("/refresh")) {
+              name = "";
+              consent = false;
+            }
             if (!control.signal.aborted) await save();
             return;
           }
@@ -132,15 +134,19 @@
         placeholder="Codex"
       />
     </label>
+    <label class="consent">
+      <input type="checkbox" bind:checked={consent} disabled={!!pending} required />
+      {t("I understand the account may be banned and agree to share it with my team.")}
+    </label>
     {#if pending}
       <button type="button" onclick={cancel}>{t("Cancel")}</button>
     {:else}
-      <button class="primary" disabled={member && !consent}
+      <button class="primary" disabled={!consent}
         >{t("Sign in with ChatGPT")}</button
       >
       <button
         type="button"
-        disabled={!name.trim() || (member && !consent)}
+        disabled={!name.trim() || !consent}
         onclick={() => upload.click()}
       >
         {t("Import auth.json")}

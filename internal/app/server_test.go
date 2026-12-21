@@ -155,7 +155,8 @@ func TestGateway(t *testing.T) {
 	}
 	root := rootSession.Token
 	create := func(kind, body string) string { return call("POST", "/admin/"+kind, root, body, 201) }
-	create("providers", fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret"}`, up.URL))
+	call("POST", "/admin/providers", root, fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret"}`, up.URL), 400)
+	create("providers", fmt.Sprintf(`{"name":"local","base":"%s/v1","protocol":"openai","secret":"provider-secret","consent":true}`, up.URL))
 	create("models", `{"name":"demo","provider":1}`)
 	passwords := map[string]string{}
 	addAccount := func(name, role string) {
@@ -444,6 +445,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("GET", "/admin/state", guarded, "", 200)
 	// Offers need the live 2FA session that testSessionIdle expires.
 	testOffers(t, call, login, up.URL, guarded)
+	t.Run("provider presets and Google OAuth", func(t *testing.T) { testProviders(t, db, guarded) })
 	testSessionIdle(t, db, call, guarded)
 }
 
@@ -462,7 +464,7 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 		t.Fatal("key not issued")
 	}
 	member := login("sharer", account.Password)
-	check := fmt.Sprintf(`{"base":"%s/v1/","secret":"provider-secret"}`, upstream)
+	check := fmt.Sprintf(`{"base":"%s/v1/","secret":"provider-secret","consent":true}`, upstream)
 	call("POST", "/admin/providers/check", member, check, 401)
 	call("POST", "/me/providers/check", admin, check, 401)
 	for path, session := range map[string]string{"/me/providers/check": member, "/admin/providers/check": admin, "/admin/providers/1/models": admin} {

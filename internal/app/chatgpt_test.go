@@ -15,7 +15,7 @@ import (
 func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member, admin string) {
 	t.Helper()
 	const cache = `{"tokens":{"id_token":"example","refresh_token":"fake-refresh","access_token":"fake-access","account_id":"sample"}}`
-	const payload = `{"name":"Work","auth":` + cache + `}`
+	const payload = `{"name":"Work","consent":true,"auth":` + cache + `}`
 	for _, path := range []string{"login", "import", "1/refresh"} {
 		r := httptest.NewRequest("POST", "/admin/chatgpt/"+path, strings.NewReader(payload))
 		r.Header.Set("Authorization", "Bearer "+member)
@@ -35,6 +35,11 @@ func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member, ad
 		return codex.Result{Cache: raw, Limits: &codex.Limits{Primary: &codex.Window{Used: 36}}}, nil
 	}
 	w := httptest.NewRecorder()
+	g.chatgpt(w, httptest.NewRequest("POST", "/admin/chatgpt/login", strings.NewReader(`{"name":"Work"}`)))
+	if w.Code != 400 {
+		t.Fatal("administrator bypassed consent")
+	}
+	w = httptest.NewRecorder()
 	g.chatgpt(w, httptest.NewRequest("POST", "/admin/chatgpt/import", strings.NewReader(payload)))
 	if !strings.Contains(w.Body.String(), `"id":1`) || strings.Contains(w.Body.String(), "fake-") {
 		t.Fatal("import failed")

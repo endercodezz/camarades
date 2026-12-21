@@ -25,8 +25,15 @@ func (g *gateway) checkOffer(w http.ResponseWriter, r *http.Request) {
 
 func (g *gateway) checkProvider(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16384)
-	var v struct{ Base, Secret string }
+	var v struct {
+		Base, Secret string
+		Consent      bool
+	}
 	if !decodeJSON(w, r, &v) {
+		return
+	}
+	if !v.Consent {
+		fail(w, 400, "Confirm the sharing terms")
 		return
 	}
 	v.Base = strings.TrimRight(strings.TrimSpace(v.Base), "/")

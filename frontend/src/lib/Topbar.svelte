@@ -39,9 +39,8 @@
         ]
       : [
           ["top", t("Overview")],
-          ["limits", t("Limits")],
-          ["how", t("How it works")],
           ["access", t("Access")],
+          ["connect", t("Connect a client")],
         ],
   );
   const themes = ["system", "light", "dark"] as const;

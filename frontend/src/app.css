@@ -615,36 +615,8 @@ details {
   line-height: 18px;
   color: var(--muted);
 }
-.example {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  border-left: 3px solid var(--accent);
-  border-bottom-left-radius: 5px;
-}
-.scales {
-  padding: 20px 24px;
-  display: grid;
-  gap: 16px;
-}
-.scales .row {
-  margin-bottom: 8px;
-}
-.scales .icon,
 .steps .icon {
   color: var(--muted);
-}
-.result {
-  display: grid;
-  gap: 10px;
-  align-content: center;
-  border-left: var(--border);
-  padding: 20px;
-}
-.result .icon {
-  color: var(--ok);
-}
-.result strong {
-  font-size: 16px;
 }
 .meter {
   background: var(--hover);
@@ -659,8 +631,6 @@ details {
   transform-origin: left;
   background: var(--ok);
 }
-#how,
-#access,
 #security,
 .section-heading,
 .day + h2,
@@ -687,13 +657,6 @@ details {
 .settings > p {
   color: var(--muted);
   margin: 4px 0 0;
-}
-#access {
-  border-top: var(--border);
-  padding-top: 24px;
-}
-#access a {
-  margin-top: 16px;
 }
 .section-heading {
   margin-bottom: 16px;
@@ -1099,21 +1062,8 @@ dialog .actions {
     min-height: 0;
     padding: 12px;
   }
-  .prose,
-  .scales,
-  .result {
+  .prose {
     padding: 16px;
-  }
-  .example {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .result {
-    border: 0;
-    border-top: var(--border);
-    grid-template-columns: auto 1fr;
-  }
-  .result small {
-    grid-column: 2;
   }
   .inline {
     align-items: stretch;
@@ -1177,9 +1127,6 @@ dialog .actions {
   }
   .home .identity {
     grid-template-columns: min(24vw, 96px) minmax(0, 1fr);
-  }
-  .featured h3 {
-    font-size: 16px;
   }
   .quota {
     grid-template-columns: auto minmax(0, 1fr);

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  // Ready-to-copy client settings for a member. The key itself is never
-  // stored in the browser: examples read it from CAMARADES_API_KEY.
-  let { models, keys }: { models: string[]; keys: number } = $props();
+  // Ready-to-copy client settings. The key itself is never stored in the
+  // browser: examples read it from CAMARADES_API_KEY. Without keys the block
+  // is shown on the public page before sign-in.
+  let { models = [], keys }: { models?: string[]; keys?: number } = $props();
   const base = location.origin + "/v1";
   const model = $derived(models[0] ?? "MODEL");
   const curl = $derived(
@@ -55,11 +56,13 @@
   </div>
   <div class="prose">
     <p>
-      {keys
-        ? t(
-            "Use the key you saved when it was issued. Camarades cannot show it again.",
-          )
-        : t("You have no API key yet. Ask your administrator to issue one.")}
+      {keys === undefined
+        ? t("Point your client to this address and use your personal key.")
+        : keys
+          ? t(
+              "Use the key you saved when it was issued. Camarades cannot show it again.",
+            )
+          : t("You have no API key yet. Ask your administrator to issue one.")}
       {t("Put it in the CAMARADES_API_KEY environment variable.")}
     </p>
     {@render block("base", t("Client base URL"), base)}

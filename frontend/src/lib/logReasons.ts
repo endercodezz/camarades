@@ -111,6 +111,20 @@ const known: Record<string, { title: Text; hint: Text }> = {
       "Дождитесь конца паузы или проверьте квоту проекта Vertex AI.",
     ],
   },
+  "All OpenCode accounts are paused": {
+    title: ["All OpenCode accounts paused", "Все аккаунты OpenCode на паузе"],
+    hint: [
+      "Every OpenCode account of this plan reached a limit. Wait for the reset shown in Providers or connect another account.",
+      "Все аккаунты OpenCode этого тарифа упёрлись в лимит. Дождитесь сброса, указанного в «Провайдерах», или подключите ещё один аккаунт.",
+    ],
+  },
+  "No OpenCode account available": {
+    title: ["No OpenCode account", "Нет аккаунта OpenCode"],
+    hint: [
+      "Enable an OpenCode provider of this plan in Providers.",
+      "Включите провайдера OpenCode этого тарифа в «Провайдерах».",
+    ],
+  },
   "No Gemini account available": {
     title: ["No Gemini account", "Нет доступного аккаунта Gemini"],
     hint: [
@@ -180,10 +194,10 @@ export function explain(e: Entry): Reason | undefined {
     const k = known[part];
     const provider = /^Provider HTTP (\d+)\s*(.*)$/.exec(part);
     const chatgpt =
-      /^ChatGPT (.+): (limit reached, switched|sign-in failed, skipped|HTTP (\d+), skipped)$/.exec(
+      /^(ChatGPT|OpenCode) (.+): (limit reached, switched|sign-in failed, skipped|key unavailable, skipped|HTTP (\d+), skipped)$/.exec(
         part,
       );
-    const via = /^via ChatGPT (.+)$/.exec(part);
+    const via = /^via (ChatGPT|OpenCode) (.+)$/.exec(part);
     if (k && (!reason || part.endsWith("limit reached"))) {
       reason = { title: pick(k.title), hint: pick(k.hint), notes };
     } else if (provider) {
@@ -208,17 +222,19 @@ export function explain(e: Entry): Reason | undefined {
         notes,
       };
     } else if (chatgpt) {
-      const what = chatgpt[3]
+      const what = chatgpt[4]
         ? pick(["HTTP ", "HTTP "]) +
-          chatgpt[3] +
+          chatgpt[4] +
           pick([", skipped", ", пропущен"])
-        : chatgpt[2].startsWith("limit")
+        : chatgpt[3].startsWith("limit")
           ? pick(["limit reached, switched", "лимит исчерпан, переключено"])
-          : pick(["sign-in failed, skipped", "вход не удался, пропущен"]);
-      notes.push(`ChatGPT ${chatgpt[1]}: ${what}`);
+          : chatgpt[3].startsWith("key")
+            ? pick(["key unavailable, skipped", "ключ недоступен, пропущен"])
+            : pick(["sign-in failed, skipped", "вход не удался, пропущен"]);
+      notes.push(`${chatgpt[1]} ${chatgpt[2]}: ${what}`);
     } else if (via) {
       notes.push(
-        pick(["Served by ChatGPT ", "Ответил аккаунт ChatGPT "]) + via[1],
+        pick(["Served by ", "Ответил аккаунт "]) + `${via[1]} ${via[2]}`,
       );
     } else if (!k) {
       notes.push(part);

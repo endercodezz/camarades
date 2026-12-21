@@ -28,6 +28,9 @@
       name: "Gemini",
       base: "https://generativelanguage.googleapis.com/v1beta/openai",
     },
+    // One OpenCode Console key serves every API below the plan's base URL.
+    { name: "OpenCode Go", base: "https://opencode.ai/inference/go" },
+    { name: "OpenCode Zen", base: "https://opencode.ai/inference" },
   ];
   let choice = $state("");
   const preset = $derived(
@@ -39,7 +42,12 @@
     const next = presets.find((p) => p.name === value);
     name = next?.name ?? "";
     base = next?.base ?? "";
-    protocol = value === "anthropic" ? value : "openai";
+    protocol =
+      value === "anthropic"
+        ? value
+        : value.startsWith("OpenCode")
+          ? "opencode"
+          : "openai";
     secret = "";
     consent = false;
     resetModels?.();
@@ -100,6 +108,14 @@
     oninput={() => (consent = false)}
   />
 </label>
+{#if protocol === "opencode"}
+  <p class="notice warning" role="note">
+    {t(
+      "OpenCode Go is meant for coding agents and its traffic is monitored. Sharing a subscription or sending other kinds of requests may get the account limited or blocked. You connect it at your own risk.",
+    )}
+    {t("Each OpenCode key is one account. Add several to switch on a limit.")}
+  </p>
+{/if}
 <label class="consent">
   <input type="checkbox" required bind:checked={consent} />
   {t(
@@ -120,3 +136,12 @@
     {/key}
   {/key}
 {/if}
+
+<style>
+  .warning {
+    flex-basis: 100%;
+    margin: 0;
+    padding-left: 12px;
+    border-left: 3px solid #d29922;
+  }
+</style>

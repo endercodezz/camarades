@@ -6,6 +6,7 @@
   import ModelDiscovery from "./ModelDiscovery.svelte";
   import ProviderFields from "./ProviderFields.svelte";
   import { addedRows } from "./motion";
+  import { formatDateTime } from "./format";
   const highlight = addedRows();
   let {
     token,
@@ -175,7 +176,9 @@
                   ? t("Disabled")
                   : "available" in item && !item.available
                     ? t("Provider off")
-                    : t("Enabled")}
+                    : "paused" in item && item.paused
+                      ? t("Paused until") + " " + formatDateTime(item.paused)
+                      : t("Enabled")}
               </span>
             </td>
             <td>

@@ -16,7 +16,7 @@ const snapshot = `SELECT json_build_object(
    'sessions',coalesce(active.total,0))
    FROM accounts LEFT JOIN (SELECT account,count(*) AS total FROM sessions WHERE expires>now() GROUP BY account) active
    ON active.account=accounts.id ORDER BY name),
- 'providers', ARRAY(SELECT json_build_object('id',id,'name',name,'base',base,'protocol',protocol,'enabled',enabled,'status',status,'owner',(SELECT name FROM accounts WHERE id=providers.owner),'consented',consented) FROM providers ORDER BY status='pending' DESC, id DESC),
+ 'providers', ARRAY(SELECT json_build_object('id',id,'name',name,'base',base,'protocol',protocol,'enabled',enabled,'status',status,'owner',(SELECT name FROM accounts WHERE id=providers.owner),'consented',consented,'paused',CASE WHEN blocked_until>now() THEN blocked_until END) FROM providers ORDER BY status='pending' DESC, id DESC),
  'models', ARRAY(SELECT json_build_object('id',m.id,'name',m.name,'provider',p.name,'team',m.team_id,'upstream',m.upstream,'daily',m.daily,'used',CASE WHEN m.day=current_date THEN m.used ELSE 0 END,'enabled',m.enabled,'available',m.enabled AND EXISTS(SELECT 1 FROM live_providers l WHERE l.id=p.id)) FROM models m JOIN providers p ON m.provider=p.id ORDER BY m.name),
  'keys', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'enabled',enabled,'team',team_id,'account',account) FROM api_keys ORDER BY id DESC),
  'usage', ARRAY(SELECT json_build_object('date',d::date,'count',count(r.id),'errors',count(*) FILTER(WHERE status>=400)) FROM generate_series(current_date-6,current_date,interval '1 day') d LEFT JOIN requests r ON started>=d AND started<d+interval '1 day' GROUP BY d ORDER BY d),

@@ -226,6 +226,13 @@ const ru = {
   "Publish a model on the ChatGPT Codex provider to use these accounts with team API keys. Accounts are used from top to bottom. When one reaches its limit, requests move to the next.":
     "Чтобы использовать эти аккаунты с API-ключами команды, опубликуйте модель у провайдера ChatGPT Codex. Аккаунты работают сверху вниз. Когда лимит одного исчерпан, запросы идут через следующий.",
   "Paused until": "Пауза до",
+  "Each OpenCode key is one account. Add several to switch on a limit.":
+    "Каждый ключ OpenCode — отдельный аккаунт. Добавьте несколько, чтобы переключаться при исчерпании лимита.",
+  "OpenCode Go is meant for coding agents and its traffic is monitored. Sharing a subscription or sending other kinds of requests may get the account limited or blocked. You connect it at your own risk.":
+    "OpenCode Go рассчитан на агентов для программирования, его трафик отслеживается. За совместное использование подписки или запросы другого рода аккаунт могут ограничить или заблокировать. Вы подключаете его на свой риск.",
+  "All OpenCode accounts are paused":
+    "Все аккаунты OpenCode на паузе до сброса лимитов",
+  "No OpenCode account available": "Нет доступных аккаунтов OpenCode",
   "Account label": "Название аккаунта",
   "Enter an account label": "Укажите название аккаунта",
   Cancel: "Отменить",

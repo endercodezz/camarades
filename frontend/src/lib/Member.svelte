@@ -44,7 +44,7 @@
       </div>
     </section>
     <div class="stats">
-      {#each [[info.team.used, t("requests today")], [Math.max(0, info.team.daily - info.team.used), t("team requests left")], [info.models.length, t("Shared models")], [info.keys.length, t("My API keys")]] as [num, label]}
+      {#each [[info.team.used, t("requests today")], [info.team.daily === null ? "∞" : Math.max(0, info.team.daily - info.team.used), t("team requests left")], [info.models.length, t("Shared models")], [info.keys.length, t("My API keys")]] as [num, label]}
         <div><b>{num}</b><span>{label}</span></div>
       {/each}
     </div>

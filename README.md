@@ -197,7 +197,7 @@ curl -N http://127.0.0.1:8080/v1/chat/completions \
 | Метод и путь | Тело или результат |
 |---|---|
 | GET /admin/state | Состояние команды, провайдеры, модели, ключи без секретов, статистика, журнал |
-| POST /admin/teams | `{"name":"Backend","daily":400}` |
+| POST /admin/teams | `{"name":"Backend","daily":400}` или `{"name":"Backend","unlimited":true}` |
 | POST /admin/accounts | `{"name":"alex","team":1,"role":"user"}` возвращает `id` и однократно `password` |
 | PATCH /admin/accounts/1 | Одно изменение за запрос: `{"enabled":false}`, `{"password":"<new random password>"}`, `{"reset":true}` (возвращает новый случайный `password`), `{"role":"admin"}` или `{"team":2}`. При переводе в другую команду ключи аккаунта переходят вместе с ним, сеансы сохраняются. Остальные изменения завершают сеансы аккаунта |
 | POST /admin/accounts/1/unlock | Снять временную блокировку входа |
@@ -205,15 +205,17 @@ curl -N http://127.0.0.1:8080/v1/chat/completions \
 | POST /auth/logout-others | Завершить остальные сеансы своего аккаунта. Нужен Bearer текущей сессии |
 | POST /admin/providers | `{"name":"OpenAI","protocol":"openai","base":"https://api.openai.com/v1","secret":"<provider key>"}` |
 | POST /admin/models | `{"name":"gpt-4.1","provider":1,"team":1,"daily":200}` |
-| POST /admin/keys | `{"name":"Alex","daily":100,"account":1}` возвращает id и одноразово key |
-| PATCH /admin/keys/1 | `{"daily":150,"enabled":true}` |
-| PATCH /admin/team/1 | `{"daily":1000}` |
+| POST /admin/keys | `{"name":"Alex","daily":100,"account":1}` или `{"name":"Alex","unlimited":true,"account":1}` возвращает id и одноразово key |
+| PATCH /admin/keys/1 | `{"daily":150,"enabled":true}` или `{"unlimited":true}` |
+| PATCH /admin/team/1 | `{"daily":1000}` или `{"unlimited":true}` |
 | PATCH /admin/providers/1 или /admin/models/1 | `{"enabled":false}` |
 | DELETE /admin/models/1 или /admin/providers/1 | Сначала удалите связанные модели |
 
 Клиентские маршруты принимают Bearer или X-Api-Key. Поддерживаются GET /v1/models, OpenAI POST /v1/chat/completions, /v1/responses, /v1/embeddings и Anthropic POST /v1/messages, /v1/messages/count_tokens. Запросы передаются в родном протоколе провайдера. Поддержка конкретного маршрута зависит от него. Максимум 8 МиБ JSON, 64 одновременных обработчика и 10 минут на вызов провайдера. Редиректы и автоматические повторы отключены, кроме переключения между аккаунтами ChatGPT.
 
 Командный лимит при первом запуске равен 1000 запросов в сутки. Один принятый POST расходует одну единицу каждой из трёх квот, включая ошибки провайдера и отменённые обращения. GET /v1/models бесплатен для счётчика. Сброс в полночь UTC. Лимиты не контролируют токены или денежные расходы. При исчерпании локальной квоты шлюз возвращает HTTP 429 и заголовок `Retry-After` с числом секунд до полуночи UTC. Если лимит сработал у внешнего API, шлюз передаёт его `Retry-After`, когда этот заголовок есть.
+
+Команду и отдельный ключ можно сделать безлимитными: в панели флажок «Без лимита», в API `"unlimited":true`. Новое значение `daily` снова включает лимит. Запросы безлимитного уровня по-прежнему считаются в статистике, а остальные квоты продолжают действовать: безлимитный ключ в команде с лимитом упирается в лимит команды. Лимит модели всегда числовой. В `GET /me` и `GET /admin/state` у безлимитного уровня `daily` и `remaining` равны `null`.
 
 В ответе `GET /me` поле `remaining` показывает остаток запросов отдельно у команды, каждого своего ключа и каждой доступной модели. Для выбранной пары ключа и модели доступно не больше минимума из трёх остатков. Другие участники могут израсходовать общую квоту.
 

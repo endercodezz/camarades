@@ -13,7 +13,7 @@
   }: {
     name: string;
     used: number;
-    daily: number;
+    daily: number | null;
     icon: string;
     id?: number;
   } = $props();
@@ -23,7 +23,13 @@
 <div class="quota" {...rest}>
   <Icon name={icon} size={16} />
   <b>{id === undefined ? name : `${name} · ${id}`}</b>
-  <Meter label={name} max={daily} value={used} />
-  <span>{n(used)} / {n(daily)}</span>
-  <small>{n(Math.max(0, daily - used))} {t("left")}</small>
+  {#if daily === null}
+    <Meter label={name} max={1} value={0} />
+    <span>{n(used)} / ∞</span>
+    <small>{t("No limit")}</small>
+  {:else}
+    <Meter label={name} max={daily} value={used} />
+    <span>{n(used)} / {n(daily)}</span>
+    <small>{n(Math.max(0, daily - used))} {t("left")}</small>
+  {/if}
 </div>

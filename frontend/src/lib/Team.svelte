@@ -1,9 +1,10 @@
 <script lang="ts">
   import { confirmAction } from "./Confirmation.svelte";
-  import type { Snapshot } from "./api";
+  import { limitFrom, type Snapshot } from "./api";
   import { locale, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import QuotaRow from "./QuotaRow.svelte";
+  import LimitField from "./LimitField.svelte";
   import { addedRows } from "./motion";
   // Everything an administrator does with people: teams, members, their roles,
   // sign-in state and personal keys.
@@ -19,11 +20,9 @@
     query = $state(""),
     issuing = $state<number>(),
     keyName = $state(""),
-    keyDaily = $state(100),
     member = $state(""),
     role = $state("user"),
-    group = $state(""),
-    groupDaily = $state(1000);
+    group = $state("");
   const team = $derived(
     data.teams.find((g) => g.id === selected) ?? data.teams[0],
   );
@@ -76,21 +75,15 @@
       class="inline"
       onsubmit={async (e) => {
         e.preventDefault();
-        if (await save("teams", "POST", { name: group, daily: groupDaily }))
+        const form = e.currentTarget;
+        if (await save("teams", "POST", { name: group, ...limitFrom(form) }))
           group = "";
       }}
     >
       <label>
         {t("Name")}<input required maxlength="160" bind:value={group} />
       </label>
-      <label>
-        {t("Requests per day")}<input
-          type="number"
-          min="1"
-          required
-          bind:value={groupDaily}
-        />
-      </label>
+      <LimitField value={1000} label={t("Requests per day")} />
       <button>{t("Add team")}</button>
     </form>
   </details>
@@ -108,31 +101,24 @@
       daily={team.daily}
       icon="usage"
     />
-    <form
-      class="row-form limit"
-      onsubmit={(e) => {
-        e.preventDefault();
-        save("team/" + team.id, "PATCH", {
-          daily: Number(new FormData(e.currentTarget).get("daily")),
-        });
-      }}
-    >
-      <label>
-        {t("Team limit per day")}<input
-          required
-          type="number"
-          name="daily"
-          min="1"
+    {#key team.id}
+      <form
+        class="row-form limit"
+        onsubmit={(e) => {
+          e.preventDefault();
+          save("team/" + team.id, "PATCH", limitFrom(e.currentTarget));
+        }}
+      >
+        <LimitField
           value={team.daily}
-        />
-        <span class="hint">
-          {t(
+          label={t("Team limit per day")}
+          hint={t(
             "Shared by every member and key of the team. Resets at 00:00 UTC.",
           )}
-        </span>
-      </label>
-      <button>{t("Save")}</button>
-    </form>
+        />
+        <button>{t("Save")}</button>
+      </form>
+    {/key}
   </section>
 
   <h2>{t("Members")}</h2>
@@ -210,18 +196,13 @@
             class="row-form limit"
             onsubmit={(e) => {
               e.preventDefault();
-              save("keys/" + k.id, "PATCH", {
-                daily: Number(new FormData(e.currentTarget).get("daily")),
-              });
+              save("keys/" + k.id, "PATCH", limitFrom(e.currentTarget));
             }}
           >
-            <input
-              aria-label={t("Daily limit for") + " " + k.name}
-              name="daily"
-              type="number"
-              min="1"
-              required
+            <LimitField
               value={k.daily}
+              label={t("Daily limit for") + " " + k.name}
+              hideLabel
             /><button>{t("Save")}</button>
             <button
               type="button"
@@ -255,8 +236,8 @@
             if (
               await save("keys", "POST", {
                 name: keyName,
-                daily: keyDaily,
                 account: a.id,
+                ...limitFrom(e.currentTarget),
               })
             )
               issuing = undefined;
@@ -269,14 +250,7 @@
               bind:value={keyName}
             />
           </label>
-          <label>
-            {t("Requests per day")}<input
-              type="number"
-              min="1"
-              required
-              bind:value={keyDaily}
-            />
-          </label>
+          <LimitField value={100} label={t("Requests per day")} />
           <button class="primary">{t("Issue key")}</button>
           <button type="button" onclick={() => (issuing = undefined)}>
             {t("Cancel")}
@@ -426,7 +400,7 @@
   .key.off {
     opacity: 0.6;
   }
-  .limit input {
+  .limit :global(input[type="number"]) {
     width: 7rem;
   }
   .row-form {

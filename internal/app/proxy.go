@@ -38,7 +38,7 @@ type counter struct {
 // newCounter charges the rows of table matched by scope and returns their team.
 func newCounter(table, team, scope string, reason quota) counter {
 	return counter{"UPDATE " + table + " SET used=CASE WHEN day=current_date THEN used+1 ELSE 1 END,day=current_date WHERE " +
-		scope + " AND (day<>current_date OR used<daily) RETURNING " + team, reason}
+		scope + " AND (daily IS NULL OR day<>current_date OR used<daily) RETURNING " + team, reason}
 }
 
 func (c counter) charge(ctx context.Context, tx pgx.Tx, args ...any) (int, error) {

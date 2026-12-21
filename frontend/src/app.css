@@ -537,6 +537,16 @@ details {
   border-radius: var(--radius);
   background: var(--card);
 }
+.box.padded {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.box.padded > :last-child {
+  margin-bottom: 0;
+}
+.factor-required > h1 {
+  margin-bottom: 8px;
+}
 .box-title {
   padding: 12px 16px;
   border-bottom: var(--border);

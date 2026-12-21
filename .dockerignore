@@ -10,7 +10,6 @@ frontend/dist
 frontend/.env*
 !LICENSE
 !NOTICE
-!bootstrap.sh
 .tmp
 !.tmp/build-cache/**/@v/*.mod
 !.tmp/build-cache/**/@v/*.info

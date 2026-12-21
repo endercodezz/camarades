@@ -1,9 +1,29 @@
+# Settings and secrets
 .env
-*.exe
-*.log
+.env.*
+!.env.example
+auth.json
+.claude/settings.local.json
+
+# Database dumps and backups (ops/backup.sh, install.sh)
+*.dump
+
+# Build output and dependencies
 node_modules/
 dist/
-/.tmp/
-coverage.out
 bin/
-auth.json
+*.exe
+*.test
+
+# Temporary files, logs and profiles (see AGENTS.md: everything goes to .tmp/)
+/.tmp/
+*.log
+coverage.out
+*.prof
+
+# Editors and OS
+.idea/
+.vscode/
+*.sw?
+.DS_Store
+Thumbs.db

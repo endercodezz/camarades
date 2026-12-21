@@ -160,6 +160,9 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	for _, path := range []string{"chat/completions", "responses", "messages", "embeddings", "messages/count_tokens"} {
 		mux.HandleFunc("POST /v1/"+path, g.forward)
 	}
+	mux.HandleFunc("POST /connect/codes", g.createLink)
+	mux.HandleFunc("POST /connect/exchange", g.redeemLink)
+	mux.HandleFunc("GET /connect/{script}", connectScript)
 	if ui != "" {
 		fs := http.FileServerFS(os.DirFS(ui))
 		mux.Handle("GET /assets/", fs)

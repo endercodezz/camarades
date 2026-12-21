@@ -7,6 +7,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,11 @@ import (
 )
 
 func factorContext(id int) []byte { return []byte("totp:" + strconv.Itoa(id)) }
+
+func totpURI(name, secret string) string {
+	label := strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
+	return "otpauth://totp/Camarades:" + label + "?secret=" + url.QueryEscape(secret) + "&issuer=Camarades&algorithm=SHA1&digits=6&period=30"
+}
 
 // The UPDATE that grants access consumes the counter or recovery digest atomically.
 func (g *gateway) proof(id int, sealed []byte, code string) (int64, []byte) {
@@ -45,11 +51,12 @@ func (g *gateway) factor(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	session := digest(token)
 	var id int
+	var name string
 	var salt, want, active, pending []byte
-	err := g.db.QueryRow(ctx, `SELECT a.id,a.salt,a.password_hash,a.totp_secret,
+	err := g.db.QueryRow(ctx, `SELECT a.id,a.name,a.salt,a.password_hash,a.totp_secret,
  CASE WHEN s.pending_until>now() THEN s.pending_secret END
  FROM sessions s JOIN accounts a ON a.id=s.account
- WHERE s.digest=$1 AND s.expires>now() AND a.enabled AND (a.blocked_until IS NULL OR a.blocked_until<=now())`, session).Scan(&id, &salt, &want, &active, &pending)
+ WHERE s.digest=$1 AND s.expires>now() AND a.enabled AND (a.blocked_until IS NULL OR a.blocked_until<=now())`, session).Scan(&id, &name, &salt, &want, &active, &pending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 401, "Sign in again")
 		return
@@ -64,16 +71,18 @@ func (g *gateway) factor(w http.ResponseWriter, r *http.Request) {
 		rand.Read(key)
 		secret := base32.StdEncoding.EncodeToString(key)
 		sealed := g.vault.Seal(nil, nil, []byte(secret), factorContext(id))
-		tag, err := g.db.Exec(ctx, `UPDATE sessions SET pending_secret=$2,pending_until=now()+interval '10 minutes' WHERE digest=$1 AND expires>now()`, session, sealed)
+		var until time.Time
+		err := g.db.QueryRow(ctx, `UPDATE sessions SET pending_secret=$2,pending_until=now()+interval '10 minutes'
+ WHERE digest=$1 AND expires>now() RETURNING pending_until`, session, sealed).Scan(&until)
+		if errors.Is(err, pgx.ErrNoRows) {
+			fail(w, 401, "Sign in again")
+			return
+		}
 		if err != nil {
 			dbError(w, err)
 			return
 		}
-		if tag.RowsAffected() != 1 {
-			fail(w, 401, "Sign in again")
-			return
-		}
-		send(w, 200, map[string]string{"secret": secret})
+		send(w, 200, map[string]any{"secret": secret, "uri": totpURI(name, secret), "pendingUntil": until})
 		return
 	}
 	enable := action == "enable" && active == nil && pending != nil

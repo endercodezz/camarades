@@ -147,3 +147,33 @@ func testKeyFailover(t *testing.T, db *postgres.DB, call func(method, path, toke
 		call("DELETE", fmt.Sprintf("/admin/providers/%d", id), admin, "", 204)
 	}
 }
+
+func TestKeyRoutes(t *testing.T) {
+	listed := []keyRoute{
+		{id: 1, protocol: "openai", live: false},
+		{id: 2, protocol: "openai", live: true, paused: true, wait: 90},
+		{id: 3, protocol: "anthropic", live: true, paused: true, wait: 40},
+		{id: 4, protocol: "anthropic", live: true},
+		{id: 5, protocol: "opencode", live: true},
+	}
+	for _, tc := range []struct {
+		path string
+		ids  []int
+		wait int64
+	}{
+		{"/chat/completions", []int{2, 3, 4}, 40},
+		{"/responses", []int{2}, 90},
+		{"/embeddings", []int{2}, 90},
+		{"/messages", []int{3, 4}, 40},
+		{"/messages/count_tokens", []int{3, 4}, 40},
+	} {
+		routes, wait := keyRoutes(listed, tc.path)
+		var ids []int
+		for _, k := range routes {
+			ids = append(ids, k.id)
+		}
+		if fmt.Sprint(ids) != fmt.Sprint(tc.ids) || wait != tc.wait {
+			t.Errorf("%s: routes %v wait %d, want %v wait %d", tc.path, ids, wait, tc.ids, tc.wait)
+		}
+	}
+}

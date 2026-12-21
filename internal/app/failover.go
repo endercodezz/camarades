@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,7 +26,8 @@ type keyRoute struct {
 	name, protocol string
 	base, upstream string
 	sealed         []byte
-	paused         bool
+	live, paused   bool
+	wait           int64
 	body           []byte
 	target         string
 	translate      bool
@@ -36,37 +38,52 @@ type keyRoute struct {
 // Gemini and OpenCode rotate their own accounts instead.
 func keyProtocol(protocol string) bool { return protocol == "openai" || protocol == "anthropic" }
 
-// keyRoutes lists the providers of a model that serve the requested path.
-// Backups owned by a member serve only that member's team.
-func (g *gateway) keyRoutes(ctx context.Context, model, team int, path string) ([]keyRoute, int64, error) {
-	protocol := "openai"
-	if len(path) >= 9 && path[:9] == "/messages" {
-		protocol = "anthropic"
-	}
-	rows, err := g.db.Query(ctx, `SELECT p.id,p.name,p.protocol,p.base,p.secret,coalesce(r.upstream,''),coalesce(p.blocked_until>now(),false),
- coalesce(ceil(extract(epoch FROM p.blocked_until-now()))::bigint,0)
- FROM model_routes r JOIN live_providers p ON p.id=r.provider
- WHERE r.model=$1 AND p.protocol IN ('openai','anthropic') AND (p.protocol=$2 OR (p.protocol='anthropic' AND $3))
- AND (r.position=0 OR p.owner IS NULL OR EXISTS(SELECT 1 FROM accounts o WHERE o.id=p.owner AND o.team_id=$4))
- ORDER BY r.position`, model, protocol, path == "/chat/completions", team)
+// modelRoutes finds a model of the key's team with one query and lists its
+// providers in order. The main provider (position 0) is always listed, so its
+// protocol decides the route even when it is switched off; live says whether
+// it may serve. Backups are listed only when live, and those owned by a member
+// serve only that member's team.
+func (g *gateway) modelRoutes(ctx context.Context, key int, model string) (team int, routes []keyRoute, err error) {
+	rows, err := g.db.Query(ctx, `SELECT m.team_id,p.id,p.name,p.protocol,p.base,p.secret,coalesce(r.upstream,''),
+ p.id IN (SELECT id FROM live_providers),coalesce(p.blocked_until>now(),false),coalesce(ceil(extract(epoch FROM p.blocked_until-now()))::bigint,0)
+ FROM models m JOIN model_routes r ON r.model=m.id JOIN providers p ON p.id=r.provider
+ WHERE m.name=$1 AND m.enabled AND m.team_id=(SELECT team_id FROM api_keys WHERE id=$2)
+ AND (r.position=0 OR (p.id IN (SELECT id FROM live_providers) AND p.protocol IN ('openai','anthropic')
+ AND (p.owner IS NULL OR EXISTS(SELECT 1 FROM accounts o WHERE o.id=p.owner AND o.team_id=m.team_id))))
+ ORDER BY r.position`, model, key)
 	if err != nil {
-		return nil, 0, err
+		return 0, nil, err
 	}
 	defer rows.Close()
-	var routes []keyRoute
-	var wait int64
 	for rows.Next() {
 		var k keyRoute
-		var left int64
-		if err := rows.Scan(&k.id, &k.name, &k.protocol, &k.base, &k.sealed, &k.upstream, &k.paused, &left); err != nil {
-			return nil, 0, err
-		}
-		if k.paused && (wait == 0 || left < wait) {
-			wait = left
+		if err := rows.Scan(&team, &k.id, &k.name, &k.protocol, &k.base, &k.sealed, &k.upstream, &k.live, &k.paused, &k.wait); err != nil {
+			return 0, nil, err
 		}
 		routes = append(routes, k)
 	}
-	return routes, wait, rows.Err()
+	return team, routes, rows.Err()
+}
+
+// keyRoutes keeps the live provider keys that serve path, in order, and the
+// shortest wait among the paused ones.
+func keyRoutes(all []keyRoute, path string) ([]keyRoute, int64) {
+	var routes []keyRoute
+	var wait int64
+	for _, k := range all {
+		if !k.live || !keyProtocol(k.protocol) {
+			continue
+		}
+		messages := strings.HasPrefix(path, "/messages")
+		if k.protocol == "openai" && messages || k.protocol == "anthropic" && !messages && path != "/chat/completions" {
+			continue
+		}
+		if k.paused && (wait == 0 || k.wait < wait) {
+			wait = k.wait
+		}
+		routes = append(routes, k)
+	}
+	return routes, wait
 }
 
 // prepare builds the provider request body for one route from the client payload.
@@ -95,12 +112,8 @@ func (k *keyRoute) prepare(payload map[string]json.RawMessage, path string) erro
 }
 
 // forwardKeys serves a model from its main provider key and its backups.
-func (g *gateway) forwardKeys(ctx context.Context, cancel context.CancelFunc, w http.ResponseWriter, r *http.Request, id, modelRow, team int, model, path string, payload map[string]json.RawMessage) {
-	all, wait, err := g.keyRoutes(ctx, modelRow, team, path)
-	if err != nil {
-		dbError(w, err)
-		return
-	}
+func (g *gateway) forwardKeys(ctx context.Context, cancel context.CancelFunc, w http.ResponseWriter, r *http.Request, id int, listed []keyRoute, model, path string, payload map[string]json.RawMessage) {
+	all, wait := keyRoutes(listed, path)
 	if len(all) == 0 {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return

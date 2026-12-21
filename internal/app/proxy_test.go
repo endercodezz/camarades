@@ -61,7 +61,8 @@ func TestExchangeFailures(t *testing.T) {
 		g := gateway{client: &http.Client{Transport: failingTransport{tc.err}}}
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequestWithContext(ctx, "POST", "https://example.com", nil)
-		if got := g.relay(w, req); got != tc.want || strings.Contains(w.Body.String(), tc.err.Error()) {
+		_, err := g.client.Do(req)
+		if got := failExchange(w, ctx, err); got != tc.want || strings.Contains(w.Body.String(), tc.err.Error()) {
 			t.Errorf("before headers: got %d, want %d or leaked error", got, tc.want)
 		}
 		if tc.want == 499 {

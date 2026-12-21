@@ -50,7 +50,7 @@
     </div>
     <Quotas team={info.team} models={info.models} keys={info.keys} />
     <Connect models={info.models.map((m) => m.name)} keys={info.keys.length} />
-    <section id="chat" class="box">
+    <section id="chat" class="box padded">
       <h2>{t("Test chat")}</h2>
       <Chat key="" />
     </section>

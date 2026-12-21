@@ -331,7 +331,7 @@
   />
 {:else if setup}
   <main class="wrap shell">
-    <section class="panel box factor-required">
+    <section class="panel box padded factor-required">
       <h1 tabindex="-1">{t("Enable two-factor authentication")}</h1>
       <p>
         {t(
@@ -432,7 +432,7 @@
       </div>
     {/if}
     {#if page === CHAT}
-      <section class="panel box"><Chat bind:key={chatKey} /></section>
+      <section class="panel box padded"><Chat bind:key={chatKey} /></section>
     {/if}
     {#if visited.has(SETTINGS)}
       <fieldset class="panel settings" hidden={page !== SETTINGS} disabled={saving}>

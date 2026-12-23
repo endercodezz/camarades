@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { request, RequestError } from "./api";
+  import { request, RequestError, type Listed } from "./api";
   import { t, message } from "./i18n.svelte";
 
   let {
@@ -30,13 +30,14 @@
     models = undefined;
     error = "";
     try {
-      models = await request<string[]>(
+      const found = await request<(string | Listed)[]>(
         token,
         path,
         "POST",
         { base, secret, consent },
         controller.signal,
       );
+      models = found.map((m) => (typeof m === "string" ? m : m.id));
     } catch (e) {
       error = e instanceof RequestError ? e.message : "Connection failed";
     } finally {

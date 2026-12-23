@@ -105,7 +105,7 @@
         {t("Works once, until")}
         {formatDateTime(setup.expires)}. {t("Models in OpenCode")}: {setup.models}.
         {t(
-          "It adds Camarades to your OpenCode configuration, keeps your settings and saves a copy of the file first. Run a new command later to update the model list.",
+          "It adds Camarades to your OpenCode configuration, keeps your settings and saves a copy of the file first. OpenCode 2 updates the model list by itself. For OpenCode 1 run a new command.",
         )}
       </p>
     {/if}
@@ -117,7 +117,7 @@
           <code>{place(".config/camarades/opencode.key")}</code>
         </li>
         <li>
-          {t("Add this block to the OpenCode configuration. If the file exists, merge the provider section:")}
+          {t("Add this block to the OpenCode configuration. If the file exists, merge the provider and providers sections:")}
           <code>{place(".config/opencode/opencode.json")}</code>
           <CodeBlock title="opencode.json" text={JSON.stringify(setup.config, null, 2)} />
         </li>

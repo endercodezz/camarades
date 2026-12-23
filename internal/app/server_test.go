@@ -488,6 +488,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	call("GET", "/admin/state", guarded, "", 200)
 	// Offers need the live 2FA session that testSessionIdle expires.
 	testOffers(t, call, login, up.URL, guarded)
+	t.Run("publishing all models", func(t *testing.T) { testPublish(t, db, guarded) })
 	t.Run("provider presets and Google OAuth", func(t *testing.T) { testProviders(t, db, guarded) })
 	testSessionIdle(t, db, call, guarded)
 }
@@ -511,7 +512,11 @@ func testOffers(t *testing.T, call func(method, path, token, body string, status
 	call("POST", "/admin/providers/check", member, check, 401)
 	call("POST", "/me/providers/check", admin, check, 401)
 	for path, session := range map[string]string{"/me/providers/check": member, "/admin/providers/check": admin, "/admin/providers/1/models": admin} {
-		if strings.TrimSpace(call("POST", path, session, check, 200)) != `["offered"]` {
+		want := `["offered"]`
+		if strings.HasSuffix(path, "/models") {
+			want = `[{"id":"offered","chat":true}]`
+		}
+		if strings.TrimSpace(call("POST", path, session, check, 200)) != want {
 			t.Error("unexpected model list")
 		}
 	}

@@ -65,7 +65,9 @@ func (f *providerFixture) create(kind, body string) int {
 		f.key = result.Key
 	}
 	if result.Password != "" {
-		w = f.request("POST", "/auth/login", "", fmt.Sprintf(`{"name":"provider-member","password":%q}`, result.Password), 200)
+		var account struct{ Name string }
+		_ = json.Unmarshal([]byte(body), &account)
+		w = f.request("POST", "/auth/login", "", fmt.Sprintf(`{"name":%q,"password":%q}`, account.Name, result.Password), 200)
 		var session struct{ Token string }
 		if json.Unmarshal(w.Body.Bytes(), &session) != nil || session.Token == "" {
 			f.Fatal("member sign-in failed")

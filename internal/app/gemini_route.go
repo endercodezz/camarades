@@ -153,5 +153,8 @@ func geminiChat(payload map[string]json.RawMessage) ([]byte, error) {
 	}
 	payload["model"], _ = json.Marshal("google/" + id)
 	delete(payload, "store")
+	if err := adaptHistory(payload, history{dropReasoning: true, signed: signsCalls(id)}); err != nil {
+		return nil, err
+	}
 	return json.Marshal(payload)
 }

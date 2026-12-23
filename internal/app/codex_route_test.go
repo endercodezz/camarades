@@ -116,6 +116,19 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 	if body := chat(false); !strings.Contains(body, `"object":"chat.completion"`) || !strings.Contains(body, `"content":"hi"`) {
 		t.Fatal("chat result: ", body)
 	}
+	for _, stream := range []bool{true, false} {
+		r := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(fmt.Sprintf(`{"model":"chat","max_tokens":9,"stream":%t,"system":"rules","output_config":{"effort":"high"},"messages":[{"role":"user","content":"hi"}]}`, stream)))
+		r.Header.Set("X-Api-Key", key.Key)
+		w := httptest.NewRecorder()
+		g.forward(w, r)
+		want := `"text":"hi"`
+		if stream {
+			want = "event: message_stop\n"
+		}
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), `"text":"hi"`) || !strings.Contains(last, `"instructions":"rules"`) || !strings.Contains(last, `"effort":"high"`) {
+			t.Fatalf("messages %d: %s; upstream %s", w.Code, w.Body.String(), last)
+		}
+	}
 	mode["one"] = 500
 	ask(500, true, "one")
 	// A limit reported inside the stream must switch accounts without a visible error.
@@ -144,7 +157,7 @@ func testCodexRoute(t *testing.T, db *postgres.DB, call func(method, path, token
 		t.Fatal("missing Retry-After")
 	}
 	var used int
-	if err := db.QueryRow(ctx, "SELECT used FROM models WHERE name='chat'").Scan(&used); err != nil || used != 9 {
+	if err := db.QueryRow(ctx, "SELECT used FROM models WHERE name='chat'").Scan(&used); err != nil || used != 11 {
 		t.Fatal("each request must cost one unit: ", used, err)
 	}
 	for _, id := range ids {

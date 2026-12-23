@@ -3,6 +3,7 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"camarades/internal/anthropic"
 	"camarades/internal/codex"
 	"context"
 	"encoding/json"
@@ -115,8 +116,10 @@ func (g *gateway) askCodex(ctx context.Context, a *codexAccount, url string, bod
 // codexReply says which API shape the client expects back.
 type codexReply struct {
 	codex.ChatOptions
-	chat  bool
-	model string
+	chat bool
+	// messages turns the chat answer into the Messages API shape.
+	messages bool
+	model    string
 	// team limits routing to shared accounts and those of the team's members.
 	team int
 }
@@ -193,6 +196,11 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 		if resp.StatusCode >= 300 {
 			return g.pass(r.Context(), w, resp)
 		}
+		if reply.messages && reply.Stream {
+			return g.streamMessages(r.Context(), w, reply.model, func(s *anthropic.Stream) error {
+				return codex.ChatStream(resp.Body, reply.model, true, s.Chunk)
+			})
+		}
 		if reply.chat && reply.Stream {
 			return g.streamChat(r.Context(), w, func(emit func([]byte) error) error {
 				return codex.ChatStream(resp.Body, reply.model, reply.Usage, emit)
@@ -205,6 +213,9 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 		data, err := codex.Collect(resp.Body)
 		if err == nil && reply.chat {
 			data, err = codex.ChatResult(data, reply.model)
+		}
+		if err == nil && reply.messages {
+			data, err = anthropic.FromChat(data, reply.model)
 		}
 		if err != nil {
 			return failExchange(w, r.Context(), err)
@@ -231,13 +242,23 @@ var gone = errors.New("client disconnected")
 
 // streamChat sends the chunks a converter produces, flushing each one.
 func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, convert func(emit func([]byte) error) error) int {
+	return g.stream(ctx, w, func(message string) string {
+		return `data: {"error":{"message":"` + message + `","type":"Bad Gateway"}}`
+	}, func(emit func(string) error) error {
+		return convert(func(data []byte) error { return emit("data: " + string(data)) })
+	})
+}
+
+// stream sends the events a converter produces, flushing each one. failure
+// builds the event that reports an error after the headers are sent.
+func (g *gateway) stream(ctx context.Context, w http.ResponseWriter, failure func(message string) string, convert func(emit func(event string) error) error) int {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	started := false
 	flush := http.NewResponseController(w)
-	write := func(data []byte) error {
+	write := func(event string) error {
 		started = true
-		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil || flush.Flush() != nil {
+		if _, err := fmt.Fprintf(w, "%s\n\n", event); err != nil || flush.Flush() != nil {
 			return gone
 		}
 		return nil
@@ -254,10 +275,10 @@ func (g *gateway) streamChat(ctx context.Context, w http.ResponseWriter, convert
 	}
 	if errors.Is(err, bufio.ErrTooLong) {
 		note(w, "Provider event too large")
-		_ = write([]byte(`{"error":{"message":"Provider event too large","type":"Bad Gateway"}}`))
+		_ = write(failure("Provider event too large"))
 		return 502
 	}
 	// Headers are already sent, so report the failure inside the stream.
-	_ = write([]byte(`{"error":{"message":"Provider rejected request","type":"Bad Gateway"}}`))
+	_ = write(failure("Provider rejected request"))
 	return 502
 }

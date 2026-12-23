@@ -110,8 +110,8 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 			message = `{"content":"answer"}`
 		}
 		reply := `{"choices":[{"message":` + message + `}],"usage":{"total_tokens":12}}`
-		stream := "data: " + `{"choices":[{"delta":` + message + `}]}` + "\n\ndata: [DONE]\n\n"
-		code := 200
+		stream := "data: " + `{"choices":[{"delta":` + message + `,"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+		code, claude := 200, false
 		upstream = func(r *http.Request) *http.Response {
 			if r.Header.Get("Authorization") != "Bearer fixture-key" {
 				t.Fatal("wrong API key")
@@ -125,8 +125,27 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 					t.Fatal("wrong embedding payload")
 				}
 				return upstreamReply(200, `{"data":[{"embedding":[0.25]}]}`)
+			case tc.base + "/messages":
+				b, _ := io.ReadAll(r.Body)
+				if tc.name != "Muse" || r.Header.Get("Anthropic-Version") == "" || strings.Contains(string(b), "metadata") || strings.Contains(string(b), "top_k") ||
+					strings.Contains(string(b), `"role":"system"`) || !strings.Contains(string(b), `"model":"muse-spark-1.3"`) {
+					t.Fatal("wrong native Messages request: ", string(b))
+				}
+				return upstreamReply(200, `{"type":"message","content":[{"type":"text","text":"answer"}]}`)
 			case tc.base + "/chat/completions":
 				b, _ := io.ReadAll(r.Body)
+				if claude {
+					if tc.name == "Muse" || strings.Contains(string(b), "metadata") || !strings.Contains(string(b), `{"content":"rules","role":"system"}`) {
+						t.Fatal("wrong translated request: ", string(b))
+					}
+					if strings.Contains(string(b), `"stream":true`) {
+						if strings.Contains(string(b), "stream_options") == (tc.name == "Mistral") {
+							t.Fatal("wrong stream options")
+						}
+						return upstreamReply(200, stream)
+					}
+					return upstreamReply(200, reply)
+				}
 				var input struct {
 					Model  string
 					Stream bool
@@ -187,6 +206,22 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 				}
 				code = 200
 			}
+		}
+		// The same key serves Anthropic clients such as Claude Code.
+		claude = true
+		for _, sse := range []bool{false, true} {
+			w := f.request("POST", "/v1/messages", f.key, fmt.Sprintf(`{"model":%q,"max_tokens":9,"top_k":1,"stream":%t,"metadata":{"user_id":"private"},"context_management":{"edits":[]},
+ "messages":[{"role":"user","content":"hello"},{"role":"system","content":"rules"}]}`, tc.name, sse), 200)
+			want := `"text":"answer"`
+			if tc.name == "Mistral" {
+				want = `"name":"weather"`
+			}
+			if s := w.Body.String(); !strings.Contains(s, want) || sse && tc.name != "Muse" && (!w.Flushed || !strings.Contains(s, "event: message_stop\n")) {
+				t.Fatalf("%s: wrong Messages answer: %s", tc.name, s)
+			}
+		}
+		if tc.name != "Muse" {
+			f.request("POST", "/v1/messages/count_tokens", f.key, fmt.Sprintf(`{"model":%q,"messages":[]}`, tc.name), 404)
 		}
 		if tc.embedding != "" {
 			embedding := tc.name + "-embedding"

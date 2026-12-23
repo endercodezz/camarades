@@ -148,6 +148,31 @@ func testKeyFailover(t *testing.T, db *postgres.DB, call func(method, path, toke
 	}
 }
 
+// Each key of a chain gets the format its provider understands.
+func TestPrepareMessages(t *testing.T) {
+	var payload map[string]json.RawMessage
+	json.Unmarshal([]byte(`{"model":"m","max_tokens":5,"top_k":2,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}`), &payload)
+	for _, tc := range []struct {
+		protocol, base, target string
+		topK, thinking         bool
+	}{
+		{"anthropic", "https://api.anthropic.com/v1", "/messages", true, true},
+		{"openai", museBase, "/messages", false, false},
+		{"openai", openAIBase, "/chat/completions", false, false},
+	} {
+		k := keyRoute{protocol: tc.protocol, base: tc.base}
+		a, err := k.prepare(payload, "/messages")
+		body := string(a.body)
+		if err != nil || a.target != tc.target || a.messages != (tc.target != "/messages") || strings.Contains(body, "top_k") != tc.topK ||
+			strings.Contains(body, "thinking") != tc.thinking || strings.Contains(body, "max_completion_tokens") != (tc.base == openAIBase) {
+			t.Errorf("%s: %s %s %v", tc.base, a.target, body, err)
+		}
+	}
+	if payload["top_k"] == nil {
+		t.Error("client payload changed")
+	}
+}
+
 func TestKeyRoutes(t *testing.T) {
 	listed := []keyRoute{
 		{id: 1, protocol: "openai", live: false},
@@ -164,7 +189,7 @@ func TestKeyRoutes(t *testing.T) {
 		{"/chat/completions", []int{2, 3, 4}, 40},
 		{"/responses", []int{2}, 90},
 		{"/embeddings", []int{2}, 90},
-		{"/messages", []int{3, 4}, 40},
+		{"/messages", []int{2, 3, 4}, 40},
 		{"/messages/count_tokens", []int{3, 4}, 40},
 	} {
 		routes, wait := keyRoutes(listed, tc.path)

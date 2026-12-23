@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"mime"
 	"net"
 	"net/http"
 	"strings"
@@ -40,6 +41,8 @@ type attempt struct {
 	target    string
 	translate bool
 	opts      anthropic.Options
+	// messages is set when a Messages request was turned into Chat Completions.
+	messages bool
 }
 
 // keyProtocols switch between provider keys through model_fallbacks. ChatGPT,
@@ -85,8 +88,8 @@ func keyRoutes(all []keyRoute, path string) ([]keyRoute, int64) {
 		if !k.live || !keyProtocol(k.protocol) {
 			continue
 		}
-		messages := strings.HasPrefix(path, "/messages")
-		if k.protocol == "openai" && messages || k.protocol == "anthropic" && !messages && path != "/chat/completions" {
+		// Chat works everywhere through translation, the other routes only natively.
+		if path == "/messages/count_tokens" && !k.nativeMessages() || k.protocol == "anthropic" && (path == "/responses" || path == "/embeddings") {
 			continue
 		}
 		if k.paused && (wait == 0 || k.wait < wait) {
@@ -103,12 +106,23 @@ func (k *keyRoute) prepare(payload map[string]json.RawMessage, path string) (a a
 	if k.upstream != "" {
 		p["model"], _ = json.Marshal(k.upstream)
 	}
-	if k.protocol == "openai" && path == "/chat/completions" {
+	a.target = path
+	if strings.HasPrefix(path, "/messages") {
+		if k.nativeMessages() {
+			p, err = prepareMessages(k.base, p)
+		} else {
+			a.messages, a.target = true, "/chat/completions"
+			p, err = anthropic.ToChat(p, chatStyle(k.base))
+		}
+		if err != nil {
+			return a, err
+		}
+	}
+	if k.protocol == "openai" && a.target == "/chat/completions" {
 		if err := prepareCompatible(k.base, p); err != nil {
 			return a, err
 		}
 	}
-	a.target = path
 	// Anthropic models also answer Chat Completions clients through translation.
 	if a.translate = k.protocol == "anthropic" && path == "/chat/completions"; a.translate {
 		a.target = "/messages"
@@ -135,7 +149,7 @@ func (g *gateway) forwardKeys(ctx context.Context, cancel context.CancelFunc, w 
 	reserve := false
 	for _, k := range all {
 		if !k.paused {
-			reserve = reserve || k.protocol == "anthropic" && path == "/chat/completions"
+			reserve = reserve || k.protocol == "anthropic" && path == "/chat/completions" || path == "/messages" && !k.nativeMessages()
 			routes = append(routes, k)
 		}
 	}
@@ -218,6 +232,9 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 			req.Header.Set("Anthropic-Version", "2023-06-01")
 		} else {
 			req.Header.Set("Authorization", "Bearer "+string(token))
+			if strings.HasPrefix(next.target, "/messages") {
+				req.Header.Set("Anthropic-Version", "2023-06-01")
+			}
 		}
 		resp, err := g.client.Do(req)
 		if err != nil {
@@ -255,6 +272,9 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 		}
 		if next.translate {
 			return g.answerAnthropicChat(w, r.Context(), resp, next.opts, model)
+		}
+		if next.messages {
+			return g.answerMessages(w, r.Context(), resp, model)
 		}
 		return g.pass(r.Context(), w, resp)
 	}
@@ -303,6 +323,39 @@ func (g *gateway) answerAnthropicChat(w http.ResponseWriter, ctx context.Context
 	}
 	send(w, 200, json.RawMessage(data))
 	return 200
+}
+
+// answerMessages returns a Chat Completions answer in the Messages API shape.
+func (g *gateway) answerMessages(w http.ResponseWriter, ctx context.Context, resp *http.Response, model string) int {
+	if resp.StatusCode >= 300 {
+		return g.pass(ctx, w, resp)
+	}
+	if kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil && kind == "text/event-stream" {
+		return g.streamMessages(ctx, w, model, func(s *anthropic.Stream) error { return s.Read(resp.Body) })
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, codex.MaxResponse+1))
+	if len(data) > codex.MaxResponse {
+		err = bufio.ErrTooLong
+	}
+	if err == nil {
+		data, err = anthropic.FromChat(data, model)
+	}
+	if err != nil {
+		return failExchange(w, ctx, err)
+	}
+	send(w, 200, json.RawMessage(data))
+	return 200
+}
+
+// streamMessages sends the Messages API events convert produces.
+func (g *gateway) streamMessages(ctx context.Context, w http.ResponseWriter, model string, convert func(*anthropic.Stream) error) int {
+	return g.stream(ctx, w, func(message string) string {
+		return `event: error` + "\n" + `data: {"type":"error","error":{"type":"api_error","message":"` + message + `"}}`
+	}, func(emit func(string) error) error {
+		return convert(anthropic.NewStream(model, func(event string, data []byte) error {
+			return emit("event: " + event + "\ndata: " + string(data))
+		}))
+	})
 }
 
 const maxFallbacks = 8

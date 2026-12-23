@@ -94,6 +94,13 @@ func safeValue(d *json.Decoder, depth int, rejectID bool) bool {
 					return false
 				}
 				continue
+			case "input":
+				// Arguments of a tool_use block. In /responses items the same key
+				// is not free-form data, so it is inspected there.
+				if rejectID {
+					break
+				}
+				fallthrough
 			case "parameters", "input_schema", "schema", "arguments":
 				var raw json.RawMessage
 				if d.Decode(&raw) != nil {

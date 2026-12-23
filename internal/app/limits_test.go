@@ -127,6 +127,45 @@ func TestRequestPolicy(t *testing.T) {
 	}
 }
 
+func TestToolArguments(t *testing.T) {
+	check := func(content string) string {
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(`{"messages":[{"role":"assistant","content":[`+content+`]}]}`), &payload); err != nil {
+			t.Fatal(err)
+		}
+		return restrict("/messages", payload)
+	}
+	// Arguments are data: WebFetch takes a url, search tools a type.
+	if reason := check(`{"type":"tool_use","id":"a","name":"WebFetch","input":{"url":"https://example.com","type":"go","file_id":"x","audio":{"id":1}}}`); reason != "" {
+		t.Error(reason)
+	}
+	for _, s := range []string{
+		`{"type":"image","source":{"type":"url","url":"https://example.com"}}`,
+		`{"type":"tool_use","id":"a","name":"x","input":{},"url":"https://example.com"}`,
+		`{"type":"tool_result","tool_use_id":"a","content":[{"type":"image","source":{"type":"file","file_id":"x"}}]}`,
+	} {
+		if check(s) == "" {
+			t.Error(s)
+		}
+	}
+}
+
+func TestFitOutput(t *testing.T) {
+	for _, tc := range []struct{ base, model, limit, want string }{
+		{openAIBase, "gpt-4o", "32000", "16384"},
+		{openAIBase, "gpt-4o", "1000", "1000"},
+		{openAIBase, "unknown-model", "32000", "32000"},
+	} {
+		k := keyRoute{}
+		k.protocol, k.base, k.upstream = "openai", tc.base, tc.model
+		a, err := k.prepare(map[string]json.RawMessage{"model": json.RawMessage(`"m"`), "max_tokens": json.RawMessage(tc.limit),
+			"messages": json.RawMessage(`[{"role":"user","content":"hi"}]`)}, "/messages")
+		if err != nil || !strings.Contains(string(a.body), `"max_completion_tokens":`+tc.want+`,`) {
+			t.Error(tc, err, string(a.body))
+		}
+	}
+}
+
 func TestLargeEvent(t *testing.T) {
 	w := &logWriter{ResponseWriter: httptest.NewRecorder()}
 	g := gateway{}

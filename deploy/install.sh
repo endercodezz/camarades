@@ -120,13 +120,21 @@ keep_modified() {
 	fi
 }
 
+# up starts the stack. When a port is busy, Docker leaves the proxy container
+# without a network, and the next start would report it as running. Remove it.
+up() {
+	docker compose up -d --wait --pull missing --remove-orphans && return
+	docker compose rm --stop --force proxy >/dev/null 2>&1 || true
+	return 1
+}
+
 # start brings the stack up. Docker may still hold a port of the container it
 # replaces, so a failed first attempt is repeated once.
 start() {
-	docker compose up -d --wait --pull missing --remove-orphans && return
+	up && return
 	say "Starting again in 10 seconds"
 	sleep 10
-	docker compose up -d --wait --pull missing --remove-orphans
+	up
 }
 
 confirm() {

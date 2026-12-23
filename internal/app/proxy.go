@@ -189,6 +189,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		case "codex":
 			payload, err = anthropic.ToChat(payload, anthropic.Style{Effort: true})
 		case "gemini":
+			fitOutput(protocol, base, payload)
 			payload, err = anthropic.ToChat(payload, anthropic.Style{Signatures: true})
 		}
 		if err != nil {

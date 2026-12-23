@@ -24,6 +24,7 @@
   const presets = [
     { name: "Mistral", base: "https://api.mistral.ai/v1" },
     { name: "DeepSeek", base: "https://api.deepseek.com" },
+    { name: "Muse", base: "https://api.meta.ai/v1" },
     {
       name: "Gemini",
       base: "https://generativelanguage.googleapis.com/v1beta/openai",

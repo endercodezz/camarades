@@ -98,8 +98,8 @@ func (g *gateway) askGemini(ctx context.Context, a geminiAccount, team int, body
 
 // relayGemini walks the accounts in order. It moves on only before any output
 // and only when an account is out of quota, refused or signed out. All attempts
-// share the single reservation made by account.
-func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team int, body []byte) int {
+// share the single reservation made by account. answer sends the reply.
+func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team int, body []byte, answer func(*http.Response) int) int {
 	last := 0
 	for {
 		var a geminiAccount
@@ -128,7 +128,7 @@ func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team i
 		}
 		defer resp.Body.Close()
 		note(w, "via Gemini %s", a.name)
-		return g.pass(ctx, w, resp)
+		return answer(resp)
 	}
 	var wait *int64
 	if err := g.db.QueryRow(ctx, `SELECT ceil(extract(epoch FROM min(blocked_until)-now()))::bigint

@@ -33,7 +33,7 @@ func TestGoogleSettings(t *testing.T) {
 func (f *providerFixture) testGemini(upstream *providerTransport) {
 	const chat = "/v1/chat/completions"
 	const body = `{"model":"oauth","messages":[{"role":"user","content":"hello"}]}`
-	const sse = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"
+	const sse = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
 	var verifier string
 	var attempts []string
 	refreshes := 0
@@ -176,6 +176,12 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 	f.request("POST", chat, f.key, body, 200)
 	if refreshes != 1 || len(attempts) != 4 {
 		f.Fatal("refresh not saved or pause ignored")
+	}
+	for _, stream := range []string{"false", "true"} {
+		w = f.request("POST", "/v1/messages", f.key, `{"model":"oauth","max_tokens":9,"stream":`+stream+`,"messages":[{"role":"user","content":"hello"}]}`, 200)
+		if s := w.Body.String(); !strings.Contains(s, `"text":"hi"`) || stream == "true" && !strings.Contains(s, "event: message_stop\n") {
+			f.Fatal("wrong Messages answer: ", s)
+		}
 	}
 	limited = true
 	if f.request("POST", chat, f.key, body, 429).Header().Get("Retry-After") == "" {

@@ -17,6 +17,12 @@ var fields = map[string][]string{
 
 // Use static reasons only. Even a field name can contain sensitive data.
 func restrict(path string, payload map[string]json.RawMessage) string {
+	if strings.HasPrefix(path, "/messages") {
+		// Claude Code always sends these. They identify the user or need a beta
+		// header, so the provider never sees them.
+		delete(payload, "metadata")
+		delete(payload, "context_management")
+	}
 	for k, v := range payload {
 		if k == "model" {
 			continue

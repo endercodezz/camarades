@@ -3,6 +3,7 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"camarades/internal/anthropic"
 	"camarades/internal/codex"
 	"context"
 	"encoding/json"
@@ -159,8 +160,8 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	// ChatGPT, Gemini and OpenCode rotate their own accounts behind the main provider.
 	protocol, provider, base := main.protocol, main.id, main.base
 	_, openCode := openCodePaths[path]
-	if !main.live || !(protocol == "codex" && (path == "/responses" || path == "/chat/completions") ||
-		protocol == "gemini" && path == "/chat/completions" || protocol == "opencode" && openCode) {
+	if !main.live || !(protocol == "codex" && (path == "/responses" || path == "/chat/completions" || path == "/messages") ||
+		protocol == "gemini" && (path == "/chat/completions" || path == "/messages") || protocol == "opencode" && openCode) {
 		fail(w, 404, "Model unavailable for this endpoint")
 		return
 	}
@@ -168,7 +169,8 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, reason)
 		return
 	}
-	if protocol == "codex" && !bytes.Equal(payload["stream"], []byte("true")) {
+	messages := path == "/messages"
+	if (protocol == "codex" || protocol == "gemini" && messages) && !bytes.Equal(payload["stream"], []byte("true")) {
 		// Account for copies made by the decoder and encoder before charging quota.
 		free, ok := g.reserveBody(4 * codex.MaxResponse)
 		if !ok {
@@ -180,6 +182,20 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	if main.upstream != "" {
 		payload["model"], _ = json.Marshal(main.upstream)
 	}
+	if messages {
+		switch protocol {
+		case "opencode":
+			payload, err = prepareMessages(base, payload)
+		case "codex":
+			payload, err = anthropic.ToChat(payload, anthropic.Style{Effort: true})
+		case "gemini":
+			payload, err = anthropic.ToChat(payload, anthropic.Style{Signatures: true})
+		}
+		if err != nil {
+			fail(w, 400, "Invalid request")
+			return
+		}
+	}
 	if protocol == "gemini" {
 		if !g.google.configured() {
 			fail(w, 503, "Google OAuth is not configured")
@@ -190,11 +206,18 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Invalid Gemini model")
 			return
 		}
-		g.account(ctx, cancel, w, id, model, path, func() int { return g.relayGemini(w, r.Context(), team, body) })
+		g.account(ctx, cancel, w, id, model, path, func() int {
+			return g.relayGemini(w, r.Context(), team, body, func(resp *http.Response) int {
+				if messages {
+					return g.answerMessages(w, r.Context(), resp, model)
+				}
+				return g.pass(r.Context(), w, resp)
+			})
+		})
 		return
 	}
 	if protocol == "codex" {
-		reply := codexReply{chat: path == "/chat/completions", model: model, team: team}
+		reply := codexReply{chat: path != "/responses", messages: messages, model: model, team: team}
 		var body []byte
 		if reply.chat {
 			body, reply.ChatOptions, err = codex.ChatRequest(payload)

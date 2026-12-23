@@ -2,6 +2,17 @@
 
 Формат следует [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
+## [Unreleased]
+
+### Добавлено
+
+- Готовый вариант «Muse» (Meta Model API) при подключении провайдера по ключу.
+- Любая модель чата отвечает на `/v1/messages`, поэтому Claude Code и другие клиенты Anthropic работают с тем же ключом. Раньше маршрут был только у Anthropic и OpenCode.
+
+### Исправлено
+
+- `/v1/messages` больше не отклоняет поля `metadata` и `context_management`, которые отправляет Claude Code. Провайдеру они не передаются.
+
 ## [0.2.0]
 
 ### Добавлено

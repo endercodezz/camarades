@@ -96,6 +96,7 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 		{"Mistral", "https://api.mistral.ai/v1", "mistral-small-latest", "mistral-embed"},
 		{"DeepSeek", "https://api.deepseek.com", "deepseek-chat", ""},
 		{"Reasoner", "https://api.deepseek.com", "deepseek-reasoner", ""},
+		{"Muse", "https://api.meta.ai/v1", "muse-spark-1.3", ""},
 		{"Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash", "gemini-embedding-001"},
 	} {
 		const deepReply = `{"reasoning_content":"private","content":"answer"}`
@@ -105,7 +106,7 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 		if tc.name == "Mistral" {
 			message = toolReply
 		}
-		if tc.name == "Gemini" {
+		if tc.name == "Gemini" || tc.name == "Muse" {
 			message = `{"content":"answer"}`
 		}
 		reply := `{"choices":[{"message":` + message + `}],"usage":{"total_tokens":12}}`
@@ -131,8 +132,12 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 					Stream bool
 					Tools  []json.RawMessage
 				}
-				if json.Unmarshal(b, &input) != nil || input.Model != tc.model || strings.Contains(string(b), "store") {
+				if json.Unmarshal(b, &input) != nil || input.Model != tc.model {
 					t.Fatal("incorrect upstream payload")
+				}
+				// Meta honors store, so the gateway's refusal must reach it. The others never see the field.
+				if tc.name == "Muse" && !strings.Contains(string(b), `"store":false`) || tc.name != "Muse" && strings.Contains(string(b), "store") {
+					t.Fatal("wrong store field")
 				}
 				if strings.HasPrefix(tc.model, "deepseek-") && strings.Contains(string(b), "reasoning_content") {
 					t.Fatal("reasoning replayed")

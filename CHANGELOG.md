@@ -2,6 +2,12 @@
 
 Формат следует [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
+## [Unreleased]
+
+### Добавлено
+
+- Готовый вариант «Muse» (Meta Model API) при подключении провайдера по ключу.
+
 ## [0.2.0]
 
 ### Добавлено

@@ -51,7 +51,7 @@ func testConnect(t *testing.T, db *postgres.DB, call apiCall, admin string) {
 	}
 	first := code()
 	lines := strings.Split(call("POST", "/connect/exchange", "", first, 200), "\n")
-	if len(lines) != 3 || lines[0] != key.Key || !strings.Contains(lines[1], `"vendor/model-1"`) || !json.Valid([]byte(lines[1])) {
+	if len(lines) != 4 || !strings.Contains(lines[2], `"format":"openrouter"`) || !json.Valid([]byte(lines[2])) || lines[0] != key.Key || !strings.Contains(lines[1], `"vendor/model-1"`) || !json.Valid([]byte(lines[1])) {
 		t.Fatal("bad exchange answer")
 	}
 	// A code works once, and not after its key is disabled.
@@ -96,13 +96,14 @@ func TestSetupLinks(t *testing.T) {
 // must add the provider, keep every other byte, and restore it on removal.
 func TestSetupScripts(t *testing.T) {
 	const key, block = "sk-cm-test", `{"name":"Camarades","models":{"a/b":{"name":"a/b"}}}`
+	const block2 = `{"name":"Camarades","discovery":{"format":"openrouter"}}`
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if code, _ := io.ReadAll(r.Body); r.URL.Path != "/connect/exchange" || string(code) != "CODE" {
 			w.WriteHeader(404)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		io.WriteString(w, key+"\n"+block+"\n")
+		io.WriteString(w, key+"\n"+block+"\n"+block2+"\n")
 	}))
 	// The parallel subtests outlive this function body.
 	t.Cleanup(gw.Close)
@@ -135,6 +136,14 @@ func TestSetupScripts(t *testing.T) {
 	}
 	entry := `"camarades": ` + block
 	fresh := "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"provider\": {\n    " + entry + "\n  }\n}\n"
+	// The section for OpenCode 2 goes to the top of the file.
+	second := func(s, inner string) string {
+		at := 1
+		if i := strings.Index(s, "\n{\n"); i >= 0 {
+			at = i + 2
+		}
+		return s[:at] + "\n  \"providers\": {" + inner + "\n  }," + s[at:]
+	}
 	for _, tc := range []struct{ name, file, before, after, removed string }{
 		{"none", "opencode.json", "", fresh, "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"provider\": {\n  }\n}\n"},
 		{"empty object", "opencode.json", "{}\n", "{\n  \"provider\": {\n    " + entry + "\n  }\n}\n", "{\n  \"provider\": {\n  }\n}\n"},
@@ -177,7 +186,7 @@ func TestSetupScripts(t *testing.T) {
 					if out, err := run(t, home, gw.URL, "CODE"); err != nil || strings.Contains(out, key) {
 						t.Fatal(err, out)
 					}
-					expect(tc.after)
+					expect(second(tc.after, "\n    \"camarades\": "+block2))
 				}
 				if got, _ := os.ReadFile(secret); string(got) != key {
 					t.Fatalf("key file: %q", got)
@@ -196,7 +205,7 @@ func TestSetupScripts(t *testing.T) {
 				if out, err := run(t, home, "remove"); err != nil {
 					t.Fatal(err, out)
 				}
-				expect(tc.removed)
+				expect(second(tc.removed, ""))
 				if _, err := os.Stat(secret); !os.IsNotExist(err) {
 					t.Fatal("key file left")
 				}
@@ -204,9 +213,28 @@ func TestSetupScripts(t *testing.T) {
 		}
 	}
 	for shell, run := range runners {
+		t.Run("both sections/"+shell, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			file := filepath.Join(home, ".config", "opencode", "opencode.json")
+			os.MkdirAll(filepath.Dir(file), 0o755)
+			os.WriteFile(file, []byte(`{"providers":{"x":{},"camarades":{"old":1}},"provider":{"y":{}}}`), 0o644)
+			for _, step := range []struct {
+				args []string
+				want string
+			}{
+				{[]string{gw.URL, "CODE"}, `{"providers":{"x":{},"camarades":` + block2 + `},"provider":{` + "\n    " + entry + `,"y":{}}}`},
+				{[]string{"remove"}, `{"providers":{"x":{}},"provider":{"y":{}}}`},
+			} {
+				out, err := run(t, home, step.args...)
+				if got, _ := os.ReadFile(file); err != nil || strings.TrimSpace(string(got)) != step.want {
+					t.Fatalf("%v %s\ngot:  %s\nwant: %s", err, out, got, step.want)
+				}
+			}
+		})
 		t.Run("refusals/"+shell, func(t *testing.T) {
 			t.Parallel()
-			for _, before := range []string{"{\"a\": 1", "[1]\n", "{\"provider\": 5}\n", "{\"a\": \"x\n}\n", "{} {}\n", "{\"a\": [}]}\n"} {
+			for _, before := range []string{"{\"a\": 1", "[1]\n", "{\"provider\": 5}\n", "{\"providers\": []}\n", "{\"a\": \"x\n}\n", "{} {}\n", "{\"a\": [}]}\n"} {
 				home := t.TempDir()
 				file := filepath.Join(home, ".config", "opencode", "opencode.json")
 				os.MkdirAll(filepath.Dir(file), 0o755)

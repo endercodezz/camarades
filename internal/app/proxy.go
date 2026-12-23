@@ -196,6 +196,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	fitEffort(protocol, base, payload)
 	if protocol == "gemini" {
 		if !g.google.configured() {
 			fail(w, 503, "Google OAuth is not configured")

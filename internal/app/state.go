@@ -52,17 +52,72 @@ func (g *gateway) models(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer g.active.release(id)
-	var data json.RawMessage
-	err := g.db.QueryRow(r.Context(), `SELECT json_build_object('object','list','data',ARRAY(
- SELECT json_build_object('id',m.name,'object','model','created',0,'owned_by','camarades',
- 'endpoint',CASE p.protocol WHEN 'codex' THEN 'responses' WHEN 'anthropic' THEN 'messages' ELSE 'chat/completions' END)
- FROM api_keys k JOIN models m ON m.team_id=k.team_id JOIN providers p ON p.id=m.provider
- WHERE k.id=$1 AND m.enabled AND key_allows(k,m.id) AND EXISTS(SELECT 1 FROM live_routes l WHERE l.model=m.id) ORDER BY m.name))`, id).Scan(&data)
+	models, err := g.keyModels(r.Context(), id)
 	if err != nil {
 		dbError(w, err)
 		return
 	}
-	send(w, 200, data)
+	list := make([]publicModel, 0, len(models))
+	for _, m := range models {
+		list = append(list, publish(m))
+	}
+	send(w, 200, map[string]any{"object": "list", "data": list})
+}
+
+// publicModel is an OpenAI list entry with the fields OpenRouter adds to it.
+// Clients that know them, OpenCode 2 among others, set the model up themselves.
+type publicModel struct {
+	ID           string        `json:"id"`
+	Object       string        `json:"object"`
+	Created      int           `json:"created"`
+	OwnedBy      string        `json:"owned_by"`
+	Endpoint     string        `json:"endpoint"`
+	Context      int           `json:"context_length,omitempty"`
+	Input        int           `json:"max_input_tokens,omitempty"`
+	Output       int           `json:"max_output_tokens,omitempty"`
+	Architecture *architecture `json:"architecture,omitempty"`
+	Parameters   []string      `json:"supported_parameters,omitempty"`
+	Reasoning    *efforts      `json:"reasoning,omitempty"`
+}
+
+type efforts struct {
+	Supported []string `json:"supported_efforts"`
+}
+
+type architecture struct {
+	Input  []string `json:"input_modalities"`
+	Output []string `json:"output_modalities"`
+}
+
+func publish(m keyModel) publicModel {
+	p := publicModel{ID: m.Name, Object: "model", OwnedBy: "camarades", Endpoint: "chat/completions"}
+	switch m.Protocol {
+	case "codex":
+		p.Endpoint = "responses"
+	case "anthropic":
+		p.Endpoint = "messages"
+	}
+	spec, known := describe(m.Protocol, m.Base, m.Upstream)
+	if !chats(m.Protocol, m.Base, m.Upstream) {
+		p.Architecture = &architecture{[]string{"text"}, []string{"other"}}
+		return p
+	}
+	if known {
+		p.Context, p.Input, p.Output = spec.context, spec.input, spec.output
+		p.Architecture = &architecture{[]string{"text"}, []string{"text"}}
+		p.Parameters = []string{"max_tokens"}
+		if spec.tools {
+			p.Parameters = append(p.Parameters, "tools")
+		}
+		if spec.reasoning {
+			p.Parameters = append(p.Parameters, "reasoning", "reasoning_effort")
+			p.Reasoning = &efforts{append([]string{}, spec.efforts...)}
+		}
+	}
+	if seesImages(m.Protocol, spec, known) {
+		p.Architecture = &architecture{[]string{"text", "image"}, []string{"text"}}
+	}
+	return p
 }
 
 func (g *gateway) me(w http.ResponseWriter, r *http.Request) {

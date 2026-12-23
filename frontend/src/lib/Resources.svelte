@@ -4,6 +4,7 @@
   import { limitFrom, type Model, type Provider, type Snapshot } from "./api";
   import Icon from "./Icon.svelte";
   import ModelDiscovery from "./ModelDiscovery.svelte";
+  import PublishModels from "./PublishModels.svelte";
   import ProviderFields from "./ProviderFields.svelte";
   import { addedRows } from "./motion";
   import { formatDateTime } from "./format";
@@ -88,18 +89,6 @@
       <label>
         {t("Upstream ID (optional)")}<input bind:value={upstream} />
       </label>
-      {#if selected?.protocol === "openai" && selected.enabled && selected.status === "approved" && !selected.owner}
-        {#key provider}
-          <ModelDiscovery
-            {token}
-            path={"providers/" + provider + "/models"}
-            pick={(id) => {
-              upstream = id;
-              if (!name) name = id;
-            }}
-          />
-        {/key}
-      {/if}
       <label>
         {t("Team")}<select bind:value={team}>
           {#each data.teams as g}<option value={g.id}>{g.name}</option>{/each}
@@ -114,6 +103,11 @@
         ? t("Add model")
         : t("Add provider")}
     </button>
+    {#if kind === "models" && provider && selected?.enabled && selected.status === "approved" && !selected.owner}
+      {#key provider}
+        <PublishModels {token} {provider} {team} published={data.models} {save} />
+      {/key}
+    {/if}
   </form>
 {/if}
 {#if data[kind].length}
@@ -166,7 +160,7 @@
                   /><button>{t("Save")}</button>
                 </form>
               {:else}{item.protocol} · <code>{item.base}</code>
-                {#if item.protocol === "openai" && !item.owner && item.enabled}
+                {#if !item.owner && item.enabled}
                   <div class="check">
                     <ModelDiscovery
                       {token}

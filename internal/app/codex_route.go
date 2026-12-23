@@ -71,6 +71,7 @@ func (g *gateway) refreshAccount(ctx context.Context, a *codexAccount) error {
 	return nil
 }
 
+// askCodex calls the ChatGPT backend for one account. No body means GET.
 func (g *gateway) askCodex(ctx context.Context, a *codexAccount, url string, body []byte) (*http.Response, error) {
 	var token, workspace string
 	for attempt := 0; ; attempt++ {
@@ -88,7 +89,11 @@ func (g *gateway) askCodex(ctx context.Context, a *codexAccount, url string, bod
 			}
 			continue
 		}
-		req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+		method := "POST"
+		if body == nil {
+			method = "GET"
+		}
+		req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}

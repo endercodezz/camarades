@@ -19,14 +19,14 @@ const ru = {
     "Сработает один раз, до",
   "Models in OpenCode":
     "Моделей в OpenCode",
-  "It adds Camarades to your OpenCode configuration, keeps your settings and saves a copy of the file first. Run a new command later to update the model list.":
-    "Команда добавит Camarades в конфигурацию OpenCode, сохранит ваши настройки и сначала сделает копию файла. Чтобы обновить список моделей, выполните новую команду.",
+  "It adds Camarades to your OpenCode configuration, keeps your settings and saves a copy of the file first. OpenCode 2 updates the model list by itself. For OpenCode 1 run a new command.":
+    "Команда добавит Camarades в конфигурацию OpenCode, сохранит ваши настройки и сначала сделает копию файла. OpenCode 2 сам обновляет список моделей. Для OpenCode 1 выполните новую команду.",
   "Set up manually":
     "Настроить вручную",
   "Create this file with a text editor and put only your key in it:":
     "Создайте файл в текстовом редакторе и запишите в него только ключ:",
-  "Add this block to the OpenCode configuration. If the file exists, merge the provider section:":
-    "Добавьте этот блок в конфигурацию OpenCode. Если файл уже есть, дополните раздел provider:",
+  "Add this block to the OpenCode configuration. If the file exists, merge the provider and providers sections:":
+    "Добавьте этот блок в конфигурацию OpenCode. Если файл уже есть, дополните разделы provider и providers:",
   "Start opencode and pick a model with /models.":
     "Запустите opencode и выберите модель командой /models.",
   "Disconnect OpenCode":
@@ -457,6 +457,16 @@ const ru = {
   "Checking…": "Проверяем…",
   "Connected. Available models": "Подключено. Доступно моделей",
   "Select a model": "Выберите модель",
+  "Show the provider’s models": "Показать модели провайдера",
+  "The provider lists no models.": "Провайдер не вернул ни одной модели.",
+  "Find a model": "Найти модель",
+  "Select all": "Выбрать все",
+  "Clear": "Снять выбор",
+  "already published": "уже опубликована",
+  "not a chat model": "не для чата",
+  "Publish selected": "Опубликовать выбранные",
+  "The team and the daily limit of this form apply to each model.":
+    "Команда и дневной лимит из этой формы применятся к каждой модели.",
   "Provider rejected the API key (401/403)":
     "Провайдер отклонил ключ (401/403). Проверьте ключ и его права.",
   "Models endpoint not found (404). Check the base URL.":

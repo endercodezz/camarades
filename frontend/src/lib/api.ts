@@ -14,6 +14,8 @@ export type Provider = Item & {
   // The owner left the team this resource was offered to.
   moved: boolean;
 };
+// A model a provider offers. chat is false for embeddings, images and speech.
+export type Listed = { id: string; chat: boolean };
 export type Model = Item &
   Quota & {
     team: number;

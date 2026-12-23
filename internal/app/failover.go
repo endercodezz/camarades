@@ -106,6 +106,7 @@ func (k *keyRoute) prepare(payload map[string]json.RawMessage, path string) (a a
 	if k.upstream != "" {
 		p["model"], _ = json.Marshal(k.upstream)
 	}
+	fitEffort(k.protocol, k.base, p)
 	a.target = path
 	if strings.HasPrefix(path, "/messages") {
 		if k.nativeMessages() {

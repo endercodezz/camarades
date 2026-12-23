@@ -130,6 +130,7 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	api.HandleFunc("POST /admin/gemini/{id}/{decision}", g.decide)
 	api.HandleFunc("POST /admin/providers/check", g.checkProvider)
 	api.HandleFunc("POST /admin/providers/{id}/models", g.providerModels)
+	api.HandleFunc("POST /admin/providers/{id}/publish", g.publishModels)
 	api.HandleFunc("POST /admin/providers/{id}/{decision}", g.decide)
 	api.HandleFunc("DELETE /admin/chatgpt/{id}", g.deleteChatGPT)
 	api.HandleFunc("PATCH /admin/chatgpt/{id}", g.toggleChatGPT)

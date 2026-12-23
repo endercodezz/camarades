@@ -1,13 +1,14 @@
 # Connects OpenCode to a Camarades gateway, or disconnects it.
 #   & ([scriptblock]::Create((irm https://GATEWAY/connect/opencode.ps1))) https://GATEWAY CODE
 #   & ([scriptblock]::Create((irm https://GATEWAY/connect/opencode.ps1))) remove
-# It adds one provider to the user's OpenCode configuration, keeps everything
+# It adds the gateway to the user's OpenCode configuration, keeps everything
 # else in the file, saves a copy first and stores the key in a private file.
 param([string]$Origin, [string]$Code)
 $ErrorActionPreference = 'Stop'
 
-# Read splits JSONC into tokens with positions and finds the provider entry.
-function Read-Config([string]$Text) {
+# Read-Config splits JSONC into tokens with positions and finds the gateway in a
+# section. OpenCode 1 keeps providers in "provider", OpenCode 2 in "providers".
+function Read-Config([string]$Text, [string]$Section) {
     $pattern = '"(?:[^"\\\r\n]|\\.)*"|//[^\r\n]*|/\*[\s\S]*?\*/|[{}\[\],:]|[^\s{}\[\],:"/]+'
     $tokens = New-Object System.Collections.ArrayList
     $end = 0
@@ -17,7 +18,7 @@ function Read-Config([string]$Text) {
         if (-not ($m.Value.StartsWith('//') -or $m.Value.StartsWith('/*'))) { [void]$tokens.Add($m) }
     }
     if ($Text.Substring($end).Trim() -ne '') { return $null }
-    $found = @{ Tokens = $tokens; Open = -1; Entry = -1; Last = -1 }
+    $found = @{ Section = $Section; Tokens = $tokens; Open = -1; Entry = -1; Last = -1 }
     if ($tokens.Count -eq 0) { return $found }
     if ($tokens[0].Value -cne '{') { return $null }
     $value = { param($n) if ($n -lt $tokens.Count) { $tokens[$n].Value } else { '' } }
@@ -38,7 +39,7 @@ function Read-Config([string]$Text) {
         }
         if ($depth -gt 2 -or $stack[$depth - 1] -cne '{' -or (& $value ($i + 1)) -cne ':') { continue }
         $next = & $value ($i + 2)
-        if ($depth -eq 1 -and $t -ceq '"provider"') {
+        if ($depth -eq 1 -and $t -ceq "`"$Section`"") {
             if ($found.Open -ge 0 -or $next -cne '{') { return $null }
             $found.Open = $i + 2
             $inside = $true
@@ -57,7 +58,7 @@ function Add-Entry([string]$Text, $Config, [string]$Block) {
     $nl = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $tokens = $Config.Tokens
     if ($tokens.Count -eq 0) {
-        return (@('{', '  "$schema": "https://opencode.ai/config.json",', '  "provider": {', "    `"camarades`": $Block", '  }', '}', '') -join $nl)
+        return (@('{', '  "$schema": "https://opencode.ai/config.json",', "  `"$($Config.Section)`": {", "    `"camarades`": $Block", '  }', '}', '') -join $nl)
     }
     if ($Config.Entry -ge 0) {
         $from = $tokens[$Config.Entry + 2].Index
@@ -71,7 +72,7 @@ function Add-Entry([string]$Text, $Config, [string]$Block) {
     }
     $at = $tokens[0].Index + 1
     $tail = if ($tokens[1].Value -ceq '}') { $nl } else { ',' }
-    return $Text.Substring(0, $at) + "$nl  `"provider`": {$nl    `"camarades`": $Block$nl  }$tail" + $Text.Substring($at)
+    return $Text.Substring(0, $at) + "$nl  `"$($Config.Section)`": {$nl    `"camarades`": $Block$nl  }$tail" + $Text.Substring($at)
 }
 
 function Remove-Entry([string]$Text, $Config) {
@@ -122,21 +123,30 @@ $secret = Join-Path $secretDir 'opencode.key'
 $remove = $Origin -eq 'remove'
 if (-not $Origin -or (-not $remove -and -not $Code)) { throw 'Copy the whole command from the Camarades panel.' }
 
-# The file that already has the provider, else the one OpenCode reads last.
-$file = $null; $text = ''; $config = $null
+# The file that already has the gateway, else the one OpenCode reads last.
+$sections = 'provider', 'providers'
+$file = $null; $text = ''; $found = $false
 foreach ($name in 'opencode.jsonc', 'opencode.json', 'config.json') {
     $path = Join-Path $dir $name
     if (-not (Test-Path -LiteralPath $path)) { continue }
     $candidate = [IO.File]::ReadAllText($path)
-    $parsed = Read-Config $candidate
-    if (-not $parsed) { throw "Cannot read $path as an OpenCode configuration. Nothing was changed. Fix the file or use the manual setup in the panel." }
-    if (-not $file -or $parsed.Entry -ge 0) { $file = $path; $text = $candidate; $config = $parsed }
-    if ($parsed.Entry -ge 0) { break }
+    foreach ($section in $sections) {
+        $parsed = Read-Config $candidate $section
+        if (-not $parsed) { throw "Cannot read $path as an OpenCode configuration. Nothing was changed. Fix the file or use the manual setup in the panel." }
+        if ($parsed.Entry -ge 0) { $found = $true }
+    }
+    if (-not $file -or $found) { $file = $path; $text = $candidate }
+    if ($found) { break }
 }
-if (-not $file) { $file = Join-Path $dir 'opencode.json'; $config = Read-Config '' }
+if (-not $file) { $file = Join-Path $dir 'opencode.json' }
+$new = $text
 
 if ($remove) {
-    if ($config.Entry -ge 0) { Save-Config $file $text (Remove-Entry $text $config) }
+    foreach ($section in $sections) {
+        $config = Read-Config $new $section
+        if ($config.Entry -ge 0) { $new = Remove-Entry $new $config }
+    }
+    if ($found) { Save-Config $file $text $new }
     if (Test-Path -LiteralPath $secret) { Remove-Item -LiteralPath $secret -Force }
     Write-Host 'Camarades is disconnected from OpenCode.'
     return
@@ -148,10 +158,10 @@ try {
     if ($_.Exception.Response) { throw 'The setup code has expired or was already used. Create a new command in the panel.' }
     throw "Cannot reach ${Origin}: $($_.Exception.Message)"
 }
-$key, $block = ([string]$answer).Trim() -split "`n"
-if ($key -notlike 'sk-cm-*' -or -not $block) { throw "Unexpected answer from $Origin. Nothing was changed." }
+$key, $blocks = ([string]$answer).Trim() -split "`n"
+if ($key -notlike 'sk-cm-*' -or @($blocks).Count -ne 2) { throw "Unexpected answer from $Origin. Nothing was changed." }
 
-$new = Add-Entry $text $config $block
+for ($n = 0; $n -lt 2; $n++) { $new = Add-Entry $new (Read-Config $new $sections[$n]) $blocks[$n] }
 [void][IO.Directory]::CreateDirectory($dir)
 [void][IO.Directory]::CreateDirectory($secretDir)
 Save-Key $secret $key

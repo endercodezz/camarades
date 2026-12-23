@@ -51,14 +51,11 @@ func TestToChat(t *testing.T) {
 			t.Errorf("%s leaked: %s", leak, got)
 		}
 	}
-	got = toChat(t, agentRequest, Style{Reasoning: true, Signatures: true, Effort: true, NoStreamUsage: true, CompletionTokens: true})
-	for _, want := range []string{`"reasoning_content":"plan"`, `"extra_content":{"google":{"thought_signature":"SIG"}}`, `"reasoning_effort":"xhigh"`, `"max_completion_tokens":50`} {
+	got = toChat(t, agentRequest, Style{Reasoning: true, Signatures: true, Effort: true})
+	for _, want := range []string{`"reasoning_content":"plan"`, `"extra_content":{"google":{"thought_signature":"SIG"}}`, `"reasoning_effort":"xhigh"`} {
 		if strings.Count(got, want) != 1 {
 			t.Errorf("want one %s in %s", want, got)
 		}
-	}
-	if strings.Contains(got, "stream_options") {
-		t.Error("stream_options kept")
 	}
 	for _, bad := range []string{`{"messages":[]}`, `{"max_tokens":5,"messages":[{"role":"tool","content":"x"}]}`,
 		`{"max_tokens":5,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"url"}}]}]}`, `{"messages":[{"role":"user","content":"hi"}]}`} {

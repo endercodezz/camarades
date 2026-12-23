@@ -2,17 +2,18 @@
 # Connects OpenCode to a Camarades gateway, or disconnects it.
 #   curl -fsSL https://GATEWAY/connect/opencode.sh | sh -s -- https://GATEWAY CODE
 #   curl -fsSL https://GATEWAY/connect/opencode.sh | sh -s -- remove
-# It adds one provider to the user's OpenCode configuration, keeps everything
+# It adds the gateway to the user's OpenCode configuration, keeps everything
 # else in the file, saves a copy first and stores the key in a private file.
 set -eu
 
 stop() { printf '%s\n' "$*" >&2; exit 1; }
 
-# edit MODE CONFIG BLOCK: prints the changed JSONC text. Exit 1: nothing to
+# edit MODE SECTION CONFIG BLOCK: prints the changed JSONC text. OpenCode 1
+# keeps providers in "provider", OpenCode 2 in "providers". Exit 1: nothing to
 # find or remove; exit 2: the file is not a configuration we can edit safely.
 # BINMODE keeps CRLF in Git for Windows; other awks ignore it.
 edit() {
-	LC_ALL=C awk -v BINMODE=3 -v mode="$1" -v blockfile="$3" '
+	LC_ALL=C awk -v BINMODE=3 -v mode="$1" -v section="$2" -v blockfile="$4" '
 	function bad() { failed = 1; exit 2 }
 	function put(t, p, l) { n++; tok[n] = t; pos[n] = p; len[n] = l }
 	{ text = text $0 "\n" }
@@ -45,7 +46,7 @@ edit() {
 			put(substr(text, s, i - s), s, i - s)
 		}
 		if (n == 0 && mode == "add") {
-			printf "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"provider\": {\n    \"camarades\": %s\n  }\n}\n", block
+			printf "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"%s\": {\n    \"camarades\": %s\n  }\n}\n", section, block
 			exit 0
 		}
 		if (tok[1] != "{") bad()
@@ -60,7 +61,7 @@ edit() {
 				continue
 			}
 			if (tok[i + 1] != ":" || stack[depth] != "{") continue
-			if (depth == 1 && t == "\"provider\"") {
+			if (depth == 1 && t == "\"" section "\"") {
 				if (open || tok[i + 2] != "{") bad()
 				open = i + 2; inside = 1
 			}
@@ -80,7 +81,7 @@ edit() {
 				new = "\n    \"camarades\": " block (tok[open + 1] == "}" ? "\n  " : ",")
 			} else {
 				from = to = pos[1] + 1
-				new = "\n  \"provider\": {\n    \"camarades\": " block "\n  }" (tok[2] == "}" ? "\n" : ",")
+				new = "\n  \"" section "\": {\n    \"camarades\": " block "\n  }" (tok[2] == "}" ? "\n" : ",")
 			}
 			printf "%s%s%s", substr(text, 1, from - 1), new, substr(text, to)
 			exit 0
@@ -94,7 +95,18 @@ edit() {
 		}
 		sub(/\r?\n?[ \t]*$/, "", head)
 		printf "%s%s", head, substr(text, to)
-	}' "$2"
+	}' "$3"
+}
+
+# find reports whether a configuration has the gateway in either section.
+find() {
+	seen=1
+	for section in provider providers; do
+		code=0
+		edit find $section "$1" /dev/null >/dev/null || code=$?
+		case $code in 0) seen=0 ;; 1) ;; *) return 2 ;; esac
+	done
+	return $seen
 }
 
 # choose finds the configuration file: one that already has the provider, else
@@ -103,9 +115,9 @@ choose() {
 	file=
 	for name in opencode.jsonc opencode.json config.json; do
 		[ -f "$dir/$name" ] || continue
-		code=0
-		edit find "$dir/$name" /dev/null >/dev/null || code=$?
-		case $code in
+		state=0
+		find "$dir/$name" || state=$?
+		case $state in
 		0) file="$dir/$name"; found=1; return ;;
 		1) [ -n "$file" ] || file="$dir/$name" ;;
 		*) [ -s "$dir/$name" ] || { [ -n "$file" ] || file="$dir/$name"; continue; }
@@ -138,7 +150,10 @@ main() {
 	choose
 	if [ "$1" = remove ]; then
 		if [ -n "$found" ]; then
-			edit remove "$file" /dev/null >"$work/new"
+			cp "$file" "$work/new"
+			for section in provider providers; do
+				if edit remove $section "$work/new" /dev/null >"$work/step"; then mv "$work/step" "$work/new"; fi
+			done
 			save
 		fi
 		rm -f "$secret"
@@ -155,13 +170,14 @@ main() {
 	*) stop "Cannot reach $1. Nothing was changed." ;;
 	esac
 	key=$(sed -n 1p "$work/answer")
-	sed -n 2p "$work/answer" >"$work/block"
+	sed -n 2p "$work/answer" >"$work/provider"
+	sed -n 3p "$work/answer" >"$work/providers"
+	[ -s "$work/providers" ] || key=
 	case $key in sk-cm-*) ;; *) stop "Unexpected answer from $1. Nothing was changed." ;; esac
-	if [ -f "$file" ]; then
-		edit add "$file" "$work/block" >"$work/new"
-	else
-		edit add /dev/null "$work/block" >"$work/new"
-	fi
+	old=/dev/null
+	[ ! -f "$file" ] || old="$file"
+	edit add provider "$old" "$work/provider" >"$work/step"
+	edit add providers "$work/step" "$work/providers" >"$work/new"
 	mkdir -p "$dir" "${secret%/*}"
 	rm -f "$secret"
 	printf %s "$key" >"$secret"

@@ -50,6 +50,7 @@ type request struct {
 	MaxTokens           *int            `json:"max_tokens"`
 	MaxCompletionTokens *int            `json:"max_completion_tokens"`
 	Temperature         *float64        `json:"temperature"`
+	Effort              string          `json:"reasoning_effort"`
 	TopP                *float64        `json:"top_p"`
 	Stop                json.RawMessage `json:"stop"`
 	Tools               []struct {
@@ -259,6 +260,10 @@ func ChatRequest(payload map[string]json.RawMessage) ([]byte, Options, error) {
 	}
 	if req.Temperature != nil {
 		out["temperature"] = min(*req.Temperature, 1)
+	}
+	// The gateway keeps the level only for models that have it.
+	if req.Effort != "" {
+		out["output_config"] = map[string]string{"effort": req.Effort}
 	}
 	if req.TopP != nil {
 		out["top_p"] = *req.TopP

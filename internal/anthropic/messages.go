@@ -25,10 +25,6 @@ type Style struct {
 	Signatures bool
 	// Effort passes output_config.effort on as reasoning_effort.
 	Effort bool
-	// NoStreamUsage leaves out stream_options for providers that refuse it.
-	NoStreamUsage bool
-	// CompletionTokens names the limit max_completion_tokens.
-	CompletionTokens bool
 }
 
 type content struct {
@@ -239,12 +235,8 @@ func ToChat(payload map[string]json.RawMessage, style Style) (map[string]json.Ra
 		}
 		messages = append(messages, converted...)
 	}
-	limit := "max_tokens"
-	if style.CompletionTokens {
-		limit = "max_completion_tokens"
-	}
-	out := map[string]any{"model": payload["model"], "messages": messages, limit: req.MaxTokens, "stream": req.Stream}
-	if req.Stream && !style.NoStreamUsage {
+	out := map[string]any{"model": payload["model"], "messages": messages, "max_tokens": req.MaxTokens, "stream": req.Stream}
+	if req.Stream {
 		out["stream_options"] = map[string]bool{"include_usage": true}
 	}
 	if len(req.Stop) > 0 {

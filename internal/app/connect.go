@@ -21,36 +21,70 @@ import (
 //go:embed connect
 var connectFiles embed.FS
 
-// client describes one supported tool. entry returns the provider block its
-// script adds to the user's configuration, config the whole file for manual setup.
+// client describes one supported tool. entries returns the blocks its script
+// adds to the user's configuration, config the whole file for manual setup.
 type client struct {
-	entry  func(origin string, models []keyModel) any
-	config func(entry any) any
+	entries func(origin string, models []keyModel) []any
+	config  func(entries []any) any
 }
 
+const openCodeKey = "{file:~/.config/camarades/opencode.key}"
+
 var clients = map[string]client{"opencode": {
-	// OpenCode 1 reads only this form of the provider block. OpenCode 2 reads it too.
-	entry: func(origin string, models []keyModel) any {
+	// OpenCode 1 reads the first block with a fixed list of models. OpenCode 2
+	// prefers the second one and keeps its list fresh from /v1/models.
+	entries: func(origin string, models []keyModel) []any {
 		list := make(map[string]any, len(models))
 		for _, m := range models {
-			model := map[string]any{"name": m.Name}
-			// Models of these services read images; for others the client's default stays.
-			if m.Protocol == "anthropic" || m.Protocol == "codex" || m.Protocol == "gemini" {
-				model["attachment"] = true
-				model["modalities"] = map[string][]string{"input": {"text", "image"}, "output": {"text"}}
+			if chats(m.Protocol, m.Base, m.Upstream) {
+				list[m.Name] = openCodeModel(m)
 			}
-			list[m.Name] = model
 		}
-		return map[string]any{
-			"npm": "@ai-sdk/openai-compatible", "name": "Camarades",
-			"options": map[string]string{"baseURL": origin + "/v1", "apiKey": "{file:~/.config/camarades/opencode.key}"},
-			"models":  list,
+		settings := map[string]string{"baseURL": origin + "/v1", "apiKey": openCodeKey}
+		return []any{
+			map[string]any{"npm": "@ai-sdk/openai-compatible", "name": "Camarades", "options": settings, "models": list},
+			map[string]any{"package": "@opencode/ai/providers/openai-compatible", "name": "Camarades", "settings": settings,
+				"discovery": map[string]string{"format": "openrouter"}},
 		}
 	},
-	config: func(entry any) any {
-		return map[string]any{"$schema": "https://opencode.ai/config.json", "provider": map[string]any{"camarades": entry}}
+	config: func(entries []any) any {
+		return map[string]any{"$schema": "https://opencode.ai/config.json",
+			"provider": map[string]any{"camarades": entries[0]}, "providers": map[string]any{"camarades": entries[1]}}
 	},
 }}
+
+// openCodeModel tells OpenCode 1 what is known about a model. Without a context
+// size it cannot compact a long conversation before the provider refuses it.
+func openCodeModel(m keyModel) map[string]any {
+	model := map[string]any{"name": m.Name}
+	spec, known := describe(m.Protocol, m.Base, m.Upstream)
+	if known {
+		limit := map[string]int{"context": spec.context, "output": spec.output}
+		if spec.input > 0 {
+			limit["input"] = spec.input
+		}
+		model["limit"], model["reasoning"], model["tool_call"] = limit, spec.reasoning, spec.tools
+		// OpenCode offers low, medium and high unless told otherwise.
+		if len(spec.efforts) > 0 {
+			variants := map[string]any{}
+			for _, level := range []string{"low", "medium", "high"} {
+				variants[level] = map[string]bool{"disabled": true}
+			}
+			for _, level := range spec.efforts {
+				variants[level] = map[string]string{"reasoningEffort": level}
+			}
+			model["variants"] = variants
+		}
+		if spec.replay {
+			model["interleaved"] = map[string]string{"field": "reasoning_content"}
+		}
+	}
+	if seesImages(m.Protocol, spec, known) {
+		model["attachment"] = true
+		model["modalities"] = map[string][]string{"input": {"text", "image"}, "output": {"text"}}
+	}
+	return model
+}
 
 const (
 	linkLife = 15 * time.Minute
@@ -104,12 +138,12 @@ func validOrigin(origin string) bool {
 		u.Hostname() != "" && origin == u.Scheme+"://"+u.Host && !strings.ContainsAny(origin, "'\"`$\\ ")
 }
 
-// keyModel is a model a personal key can use now.
-type keyModel struct{ Name, Protocol string }
+// keyModel is a model a personal key can use now. Upstream is its real ID.
+type keyModel struct{ Name, Protocol, Base, Upstream string }
 
 func (g *gateway) keyModels(ctx context.Context, key int) (models []keyModel, err error) {
 	var data []byte
-	err = g.db.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object('name',m.name,'protocol',p.protocol) ORDER BY m.name),'[]')
+	err = g.db.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object('name',m.name,'protocol',p.protocol,'base',p.base,'upstream',coalesce(nullif(m.upstream,''),m.name)) ORDER BY m.name),'[]')
  FROM api_keys k JOIN models m ON m.team_id=k.team_id JOIN providers p ON p.id=m.provider
  WHERE k.id=$1 AND m.enabled AND key_allows(k,m.id) AND EXISTS(SELECT 1 FROM live_routes l WHERE l.model=m.id)`, key).Scan(&data)
 	if err == nil {
@@ -159,11 +193,11 @@ func (g *gateway) createLink(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "Server busy")
 		return
 	}
-	send(w, 201, map[string]any{"code": code, "expires": expires.UTC(), "models": len(models), "config": c.config(c.entry(v.Origin, models))})
+	send(w, 201, map[string]any{"code": code, "expires": expires.UTC(), "models": len(models), "config": c.config(c.entries(v.Origin, models))})
 }
 
-// redeemLink answers the setup script: the key on the first line and the
-// provider block on the second, so a POSIX shell needs no JSON parser.
+// redeemLink answers the setup script: the key on the first line and a block of
+// the configuration on each next one, so a POSIX shell needs no JSON parser.
 func (g *gateway) redeemLink(w http.ResponseWriter, r *http.Request) {
 	if !g.redeemRate.allow(clientIP(r, g.proxy), 30, time.Now()) {
 		fail(w, 429, "Try again later")
@@ -193,13 +227,17 @@ func (g *gateway) redeemLink(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	entry, err := json.Marshal(clients[link.client].entry(link.origin, models))
-	if err != nil {
-		fail(w, 500, "Invalid request")
-		return
+	answer := link.key + "\n"
+	for _, entry := range clients[link.client].entries(link.origin, models) {
+		line, err := json.Marshal(entry)
+		if err != nil {
+			fail(w, 500, "Invalid request")
+			return
+		}
+		answer += string(line) + "\n"
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = io.WriteString(w, link.key+"\n"+string(entry)+"\n")
+	_, _ = io.WriteString(w, answer)
 }
 
 // connectScript serves the setup scripts. They contain nothing secret.

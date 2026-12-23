@@ -191,6 +191,7 @@ jobs:
     timeout-minutes: 25
     env:
       CAMARADES_DIR: ${{ github.workspace }}/.tmp/upgrade
+      COMPOSE_PROJECT_NAME: camarades-upgrade-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,8 +218,8 @@ jobs:
         if: steps.release.outputs.version != ''
         env:
           VERSION: ${{ steps.release.outputs.version }}
-        run: sudo --preserve-env=CAMARADES_DIR sh ops/upgrade_test.sh "$VERSION" .tmp/release .tmp/dist camarades-ci
+        run: sudo --preserve-env=CAMARADES_DIR,COMPOSE_PROJECT_NAME sh ops/upgrade_test.sh "$VERSION" .tmp/release .tmp/dist camarades-ci
       - if: failure()
-        run: cd "$CAMARADES_DIR" && sudo docker compose ps -a && sudo docker compose logs --tail=40
+        run: cd "$CAMARADES_DIR" && sudo docker compose -p "$COMPOSE_PROJECT_NAME" ps -a && sudo docker compose -p "$COMPOSE_PROJECT_NAME" logs --tail=40
       - if: always()
-        run: cd "$CAMARADES_DIR" 2>/dev/null && sudo docker compose down --volumes || true
+        run: cd "$CAMARADES_DIR" 2>/dev/null && sudo docker compose -p "$COMPOSE_PROJECT_NAME" down --volumes || true

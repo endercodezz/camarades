@@ -113,6 +113,7 @@ func (k *keyRoute) prepare(payload map[string]json.RawMessage, path string) (a a
 			p, err = prepareMessages(k.base, p)
 		} else {
 			a.messages, a.target = true, "/chat/completions"
+			fitOutput(k.protocol, k.base, p)
 			p, err = anthropic.ToChat(p, chatStyle(k.base))
 		}
 		if err != nil {

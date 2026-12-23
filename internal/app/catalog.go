@@ -106,6 +106,19 @@ func fitEffort(protocol, base string, payload map[string]json.RawMessage) {
 	}
 }
 
+// fitOutput lowers max_tokens to what the model can write. Messages clients must
+// send a number and pick one for Claude; other providers may refuse a larger one.
+func fitOutput(protocol, base string, payload map[string]json.RawMessage) {
+	var id string
+	var limit int
+	if json.Unmarshal(payload["max_tokens"], &limit) != nil || json.Unmarshal(payload["model"], &id) != nil {
+		return
+	}
+	if m, ok := describe(protocol, base, id); ok && m.output > 0 && limit > m.output {
+		payload["max_tokens"], _ = json.Marshal(m.output)
+	}
+}
+
 // chats guesses whether a model answers chat requests.
 func chats(protocol, base, id string) bool {
 	if m, ok := describe(protocol, base, id); ok {

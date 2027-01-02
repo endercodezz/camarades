@@ -19,6 +19,8 @@ npm run build
 
 Тестовый Compose использует отдельную временную БД и Go race detector. Обычный go test пропускает интеграционный тест. Не задавайте CAMARADES_TEST_PASSWORD для рабочей БД.
 
+[Проверка провайдеров](provider-tests.md) описывает тестовый HTTPS-сервер, матрицу маршрутов и добавление сценариев без внешних ключей.
+
 Если `proxy.golang.org` недоступен, Go-модули можно взять из локального кеша `.tmp/build-cache`. Его читают `Dockerfile` (как `GOPROXY=file://…` перед `proxy.golang.org`) и `compose.test.yaml` (монтирует в `/cache`). Заполните его файлами `.info`, `.mod` и `.zip` модулей из `go.mod`, сохранив относительные пути, из кеша Go на хосте:
 
 ```sh

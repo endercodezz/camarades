@@ -28,11 +28,13 @@ func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member, ad
 	block, _ := aes.NewCipher(make([]byte, 32))
 	vault, _ := cipher.NewGCMWithRandomNonce(block)
 	g := gateway{db: db, vault: vault, codexSlot: make(chan struct{}, 1), refreshSlot: make(chan struct{}, 1)}
+	reset := int64(1900000000)
+	minutes := 300
 	g.runCodex = func(ctx context.Context, raw []byte, show func(codex.Prompt) error) (codex.Result, error) {
 		if !strings.Contains(string(raw), "fake-refresh") {
 			t.Fatal("missing import data")
 		}
-		return codex.Result{Cache: raw, Limits: &codex.Limits{Primary: &codex.Window{Used: 36}}}, nil
+		return codex.Result{Cache: raw, Limits: &codex.Limits{Primary: &codex.Window{Used: 36, Minutes: &minutes, Reset: &reset}}}, nil
 	}
 	w := httptest.NewRecorder()
 	g.chatgpt(w, httptest.NewRequest("POST", "/admin/chatgpt/login", strings.NewReader(`{"name":"Work"}`)))
@@ -57,7 +59,7 @@ func testChatGPT(t *testing.T, db *postgres.DB, handler http.Handler, member, ad
 	}
 	w = httptest.NewRecorder()
 	g.state(w, httptest.NewRequest("GET", "/admin/state", nil))
-	if strings.Contains(w.Body.String(), "fake-") || !strings.Contains(w.Body.String(), "usedPercent") {
+	if strings.Contains(w.Body.String(), "fake-") || !strings.Contains(w.Body.String(), "usedPercent") || !strings.Contains(w.Body.String(), "1900000000") {
 		t.Fatal("unsafe or missing admin status")
 	}
 	r = httptest.NewRequest("DELETE", "/admin/chatgpt/1", nil)

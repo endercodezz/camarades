@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "./i18n.svelte";
+  import { locale, t } from "./i18n.svelte";
   import type { Entry } from "./api";
   import { formatDateTime } from "./format";
   import { addedRows } from "./motion";
@@ -27,7 +27,7 @@
             {t("Endpoint")}
           </th><th>
             {t("Status")}
-          </th><th>{t("Duration")}</th><th>{t("Reason")}</th>
+          </th><th>{t("Duration")}</th><th>{t("Tokens")}</th><th>{t("Reason")}</th>
         </tr>
       </thead>
       <tbody>
@@ -46,6 +46,8 @@
               {e.status ?? t("Unfinished")}
             </td><td data-label={t("Duration")}>
               {e.ms === null ? "—" : e.ms + " " + t("ms")}
+            </td><td data-label={t("Tokens")}>
+              {e.tokens?.toLocaleString(locale.code) ?? "—"}
             </td><td data-label={t("Reason")} class="reason">
               {#each [explain(e)] as r}{#if r}
                   {#if r.title}<b class={{ bad: failed(e) }}>{r.title}</b>{/if}

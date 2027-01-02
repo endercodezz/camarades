@@ -200,6 +200,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 		}
 		defer g.finished(a.account(), resp, &status)
 		defer resp.Body.Close()
+		meter(w, resp, false)
 		note(w, "via ChatGPT %s", a.name)
 		if resp.StatusCode >= 300 {
 			return g.pass(r.Context(), w, resp)

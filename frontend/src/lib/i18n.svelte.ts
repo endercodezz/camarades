@@ -1,4 +1,12 @@
 const ru = {
+  "Requests":
+    "Запросы",
+  "Tokens":
+    "Токены",
+  "Daily token limit for":
+    "Суточный лимит токенов для",
+  "Set a positive daily token limit or choose unlimited":
+    "Укажите положительный лимит токенов в сутки или выберите «Без лимита»",
   "Connection disabled": "Подключение отключено",
   "Enable the provider or its account.": "Включите провайдера или его аккаунт.",
   "Last request succeeded": "Успешный запрос",
@@ -182,8 +190,8 @@ const ru = {
     "Его выпускает администратор. Ключ показывается один раз — сохраните его сразу.",
   "A model is the name the team uses in requests. It points to a provider and has its own daily limit.":
     "Модель — это имя, по которому команда обращается в запросах. Она указывает на провайдера и имеет свой суточный лимит.",
-  "A request passes only while the team, the model and the key all have requests left. Limits reset at 00:00 UTC.":
-    "Запрос проходит, только пока остаток есть и у команды, и у модели, и у ключа. Лимиты сбрасываются в 00:00 UTC.",
+  "A request passes only while the team, the model and the key all have quota left. Limits reset at 00:00 UTC.":
+    "Запрос проходит, только пока квота есть и у команды, и у модели, и у ключа. Лимиты сбрасываются в 00:00 UTC.",
   Activity: "Активность",
   "Add a team member": "Добавьте участника",
   "Change role": "Сменить роль",
@@ -337,6 +345,7 @@ const ru = {
   "The model returned no text": "Модель не вернула текст",
   "Invalid API key": "Неверный или отключённый API-ключ",
   "Daily request quota reached": "Суточный лимит запросов исчерпан",
+  "Daily token quota reached": "Суточный лимит токенов исчерпан",
   "Model unavailable for this endpoint": "Модель недоступна",
   "Provider rejected request":
     "Провайдер отклонил запрос. Проверьте ID модели и доступ к ней.",

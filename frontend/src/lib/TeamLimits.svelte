@@ -29,6 +29,11 @@
     if (scope === "team") return save(path, "PATCH", limit);
     return save(scope + "s/" + id, "PATCH", { team: team.id, ...limit });
   }
+  function changeTokens(scope: Scope, id: number, form: HTMLFormElement) {
+    const tokenLimit = limitFrom(form);
+    if (scope === "team") return save(path, "PATCH", { tokenLimit });
+    return save(scope + "s/" + id, "PATCH", { team: team.id, tokenLimit });
+  }
 
   async function reset(scope: Scope, item: Counter) {
     const target =
@@ -64,7 +69,7 @@
     </div>
     <div class="usage">
       <div>
-        {number(item.used)} / {item.daily === null
+        {t("Requests")} · {number(item.used)} / {item.daily === null
           ? "∞ · " + t("No limit")
           : number(item.daily)}
       </div>
@@ -89,12 +94,42 @@
     </form>
     <button
       class="reset"
-      disabled={!item.used}
+      disabled={!item.used && !item.tokens}
       aria-label={t("Reset today’s usage") + " · " + title}
       onclick={() => reset(scope, item)}
     >
       <Icon name="refresh" size={15} />{t("Reset")}
     </button>
+    <div class="usage">
+      <div>
+        {t("Tokens")} · {number(item.tokens)} / {item.tokenDaily === null
+          ? "∞ · " + t("No limit")
+          : number(item.tokenDaily)}
+      </div>
+      {#if item.tokenDaily !== null}
+        <Meter
+          label={t("Tokens") + " · " + title}
+          value={item.tokens}
+          max={item.tokenDaily}
+        />
+      {/if}
+    </div>
+    <form
+      class="limit"
+      onsubmit={(e) => {
+        e.preventDefault();
+        changeTokens(scope, item.id, e.currentTarget);
+      }}
+    >
+      <LimitField
+        label={t("Daily token limit for") + " " + title}
+        value={item.tokenDaily}
+        initial={1000000}
+        max={1000000000000000}
+        hideLabel
+      />
+      <button>{t("Save")}</button>
+    </form>
   </div>
 {/snippet}
 
@@ -219,6 +254,9 @@
     display: grid;
     gap: 4px;
   }
+  .counter:not(.default) .description {
+    grid-row: span 2;
+  }
   .default .description {
     grid-column: span 2;
   }
@@ -235,6 +273,9 @@
     .counter {
       grid-template-columns: 1fr auto;
       gap: 12px;
+    }
+    .counter:not(.default) .description {
+      grid-row: auto;
     }
     .usage {
       min-width: 10rem;

@@ -20,6 +20,8 @@ type attempt struct {
 	opts      anthropic.Options
 	// messages is set when a Messages request was turned into Chat Completions.
 	messages bool
+	// strip removes the usage chunk requested only for the token quotas.
+	strip bool
 }
 
 // prepare builds the provider request for one route from the client payload.
@@ -43,6 +45,9 @@ func (k *keyRoute) prepare(payload map[string]json.RawMessage, path string) (a a
 		}
 	}
 	if k.protocol == "openai" && a.target == "/chat/completions" {
+		if k.tokenLimit && !a.messages {
+			a.strip = requestUsage(p)
+		}
 		if err := prepareCompatible(k.base, p); err != nil {
 			return a, err
 		}
@@ -156,6 +161,7 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 		if i > 0 {
 			note(w, "via provider key %s", k.name)
 		}
+		meter(w, resp, next.strip)
 		if next.translate {
 			return g.answerAnthropicChat(w, r.Context(), resp, next.opts, model)
 		}

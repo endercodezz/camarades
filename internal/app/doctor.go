@@ -13,14 +13,14 @@ func Doctor(ctx context.Context, db interface {
 	var admin, unguarded, provider, model, key, paired, available bool
 	err := db.QueryRow(ctx, `
 WITH routes AS (
- SELECT m.id, m.team_id, (m.daily IS NULL OR m.day<>current_date OR m.used<m.daily) AS available
+ SELECT m.id, m.team_id, (m.day<>current_date OR (m.daily IS NULL OR m.used<m.daily) AND (m.token_daily IS NULL OR m.tokens<m.token_daily)) AS available
  FROM models m WHERE m.enabled AND EXISTS(SELECT FROM live_routes l WHERE l.model=m.id)
 ), members AS (
- SELECT k AS api_key, k.team_id, (k.daily IS NULL OR k.day<>current_date OR k.used<k.daily) AS available
+ SELECT k AS api_key, k.team_id, (k.day<>current_date OR (k.daily IS NULL OR k.used<k.daily) AND (k.token_daily IS NULL OR k.tokens<k.token_daily)) AS available
  FROM api_keys k JOIN accounts a ON a.id=k.account AND a.team_id=k.team_id
  WHERE k.enabled AND a.enabled
 ), matches AS (
- SELECT r.available AND k.available AND (t.daily IS NULL OR t.day<>current_date OR t.used<t.daily) AS available
+ SELECT r.available AND k.available AND (t.day<>current_date OR (t.daily IS NULL OR t.used<t.daily) AND (t.token_daily IS NULL OR t.tokens<t.token_daily)) AS available
  FROM routes r JOIN members k USING(team_id) JOIN team t ON t.id=r.team_id
  WHERE key_allows(k.api_key,r.id)
 )

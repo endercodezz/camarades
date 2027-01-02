@@ -125,6 +125,8 @@
       name={t("Team requests today")}
       used={team.used}
       daily={team.daily}
+      tokens={team.tokens}
+      tokenDaily={team.tokenDaily}
       icon="usage"
     />
   </section>
@@ -197,6 +199,8 @@
             name={k.name}
             used={k.used}
             daily={k.daily}
+            tokens={k.tokens}
+            tokenDaily={k.tokenDaily}
             icon="key"
             id={k.id}
           />

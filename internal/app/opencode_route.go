@@ -45,6 +45,7 @@ type openCodeRoute struct {
 	path     string
 	team     int
 	key      int
+	strip    bool // see attempt.strip
 }
 
 // relayOpenCode tries the model's own OpenCode account first, then the other
@@ -100,6 +101,7 @@ func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route op
 		if len(tried) > 1 {
 			note(w, "via OpenCode %s", k.name)
 		}
+		meter(w, resp, route.strip)
 		return g.pass(r.Context(), w, resp)
 	}
 	var total int

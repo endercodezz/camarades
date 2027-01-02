@@ -16,6 +16,8 @@
     name={q.name}
     used={q.used}
     daily={q.daily}
+    tokens={q.tokens}
+    tokenDaily={q.tokenDaily}
     {icon}
     id={icon === "key" ? q.id : undefined}
   />

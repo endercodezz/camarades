@@ -457,6 +457,7 @@ UPDATE models SET day=current_date-1 WHERE id=1`); err != nil {
 	t.Run("client setup", func(t *testing.T) { testConnect(t, db, call, root) })
 	t.Run("team isolation", func(t *testing.T) { testTeamIsolation(t, db, call, login, root) })
 	t.Run("team limits", func(t *testing.T) { testTeamLimits(t, db, call, login, root) })
+	t.Run("token quotas", func(t *testing.T) { testTokenQuotas(t, db, call, login, root) })
 	addAccount("other-admin", "admin")
 	t.Run("last admin", func(t *testing.T) { testLastAdmin(t, db) })
 	// Either dev4 or other-admin survives the race, so continue as root again.

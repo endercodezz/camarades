@@ -6,10 +6,15 @@
     value,
     label,
     hideLabel = false,
+    initial = 1000,
+    max = 2147483647,
   }: {
     value: number | null;
     label: string;
     hideLabel?: boolean;
+    // Suggested when a limit is switched on for the first time.
+    initial?: number;
+    max?: number;
   } = $props();
   // Refresh both controls when another view changes the saved limit.
   let open = $derived(value === null);
@@ -22,8 +27,8 @@
     min="1"
     required={!open}
     disabled={open}
-    max="2147483647"
-    value={value ?? 1000}
+    {max}
+    value={value ?? initial}
   />
 </label>
 <label class="unlimited">

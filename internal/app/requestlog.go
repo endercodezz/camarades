@@ -20,6 +20,10 @@ type logWriter struct {
 	notes  []string
 	// logged is set once the quota reservation created the log row.
 	logged bool
+	// usage collects the tokens the provider reported for the answer.
+	usage tokenUsage
+	// tokenLimit is set when a token limit applies to this request.
+	tokenLimit bool
 }
 
 func (l *logWriter) WriteHeader(code int) {

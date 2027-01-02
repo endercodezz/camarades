@@ -104,6 +104,19 @@ test("local team, model and scoped key quotas are distinct", () => {
   assert.equal(modelStatus(data, model).reason, "noKey");
 });
 
+test("a used up token quota blocks like a request quota", () => {
+  const { data, model } = setup();
+  const spent = { tokenDaily: 10, tokens: 10 };
+  Object.assign(data.keys[0], spent);
+  assert.equal(modelStatus(data, model).reason, "keyQuota");
+  Object.assign(model, spent);
+  assert.equal(modelStatus(data, model).reason, "modelQuota");
+  Object.assign(data.teams[0], spent);
+  assert.equal(modelStatus(data, model).reason, "teamQuota");
+  for (const q of [data.teams[0], model, data.keys[0]]) q.tokens = 9;
+  assert.equal(modelStatus(data, model).reason, "auth");
+});
+
 test("subscription pools exclude moved and other-team accounts", () => {
   const { data, model } = setup("gemini");
   model.fallbacks = [];

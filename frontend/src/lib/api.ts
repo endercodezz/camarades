@@ -40,8 +40,13 @@ export type Model = Item &
     // Backup provider keys, tried in this order after the main one.
     fallbacks: { provider: number; name: string; upstream: string | null }[];
   };
-// A null daily limit means unlimited.
-export type Quota = { used: number; daily: number | null };
+// A null limit means unlimited. Requests and tokens are limited separately.
+export type Quota = {
+  used: number;
+  daily: number | null;
+  tokens: number;
+  tokenDaily: number | null;
+};
 // limitFrom turns a form with LimitField into the request body.
 export function limitFrom(form: HTMLFormElement) {
   const data = new FormData(form);
@@ -60,6 +65,8 @@ export type Entry = {
   ms: number | null;
   detail: string | null;
   charged: boolean;
+  // null when the provider did not report usage.
+  tokens: number | null;
 };
 type Group = Quota & { name: string };
 export type Member = {

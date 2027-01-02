@@ -7,6 +7,8 @@
     name,
     used,
     daily,
+    tokens,
+    tokenDaily,
     icon,
     id,
     ...rest
@@ -14,6 +16,8 @@
     name: string;
     used: number;
     daily: number | null;
+    tokens: number;
+    tokenDaily: number | null;
     icon: string;
     id?: number;
   } = $props();
@@ -31,5 +35,12 @@
     <Meter label={name} max={daily} value={used} />
     <span>{n(used)} / {n(daily)}</span>
     <small>{n(Math.max(0, daily - used))} {t("left")}</small>
+  {/if}
+  {#if tokens || tokenDaily !== null}
+    <small class="tokens">
+      {t("Tokens")} · {n(tokens)}{tokenDaily === null
+        ? ""
+        : ` / ${n(tokenDaily)} · ${n(Math.max(0, tokenDaily - tokens))} ${t("left")}`}
+    </small>
   {/if}
 </div>

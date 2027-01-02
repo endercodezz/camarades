@@ -96,7 +96,9 @@ export function providerStatus(
   return best(active.map((a) => connectionStatus(a)));
 }
 
-const exhausted = (q: Quota) => q.daily !== null && q.used >= q.daily;
+const exhausted = (q: Quota) =>
+  (q.daily !== null && q.used >= q.daily) ||
+  (q.tokenDaily !== null && q.tokens >= q.tokenDaily);
 
 export function modelStatus(data: Snapshot, m: Model): Diagnosis {
   if (!m.enabled) return { reason: "disabled" };

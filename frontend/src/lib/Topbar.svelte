@@ -43,11 +43,7 @@
           ["connect", t("Connect a client")],
         ],
   );
-  const themes = ["system", "light", "dark"] as const;
   let hash = $state(location.hash);
-  let menu = $state(false);
-  let menuRoot: HTMLDivElement;
-  let trigger: HTMLButtonElement;
   const active = $derived(
     admin
       ? page
@@ -56,23 +52,9 @@
           links.findIndex(([id]) => hash === "#" + id),
         ),
   );
-  function closeMenu() {
-    menu = false;
-    trigger.focus();
-  }
-  function outside(e: Event) {
-    if (menu && !menuRoot.contains(e.target as Node)) menu = false;
-  }
 </script>
 
-<svelte:window
-  onhashchange={() => (hash = location.hash)}
-  onpointerdown={outside}
-  onfocusin={outside}
-  onkeydown={(e) => {
-    if (menu && e.key === "Escape") closeMenu();
-  }}
-/>
+<svelte:window onhashchange={() => (hash = location.hash)} />
 
 <header class="topbar">
   <div class="wrap bar">
@@ -131,38 +113,17 @@
           </button>
         {/each}
       </div>
-      <div class="theme" bind:this={menuRoot}>
-        <button
-          class="square"
-          bind:this={trigger}
-          title={t("Switch theme")}
-          aria-label={t("Switch theme")}
-          aria-expanded={menu}
-          onclick={() => (menu = !menu)}
-        >
-          {#key theme.resolved}<Icon
-              name={theme.resolved === "dark" ? "sun" : "moon"}
-              size={16}
-            />{/key}
-        </button>
-        {#if menu}
-          <div class="menu" role="group" aria-label={t("Color scheme")}>
-            {#each themes as option, i}
-              <button
-                aria-pressed={option === theme.theme}
-                onclick={() => {
-                  theme.set(option);
-                  closeMenu();
-                }}
-              >
-                <Icon name={["desktop", "sun", "moon"][i]} size={16} />
-                {[t("System"), t("Light"), t("Dark")][i]}
-                {#if option === theme.theme}<Icon name="check" size={16} />{/if}
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </div>
+      <button
+        class="square"
+        title={t(theme.theme === "dark" ? "Switch to light theme" : "Switch to dark theme")}
+        aria-label={t(theme.theme === "dark" ? "Switch to light theme" : "Switch to dark theme")}
+        onclick={() => theme.set(theme.theme === "dark" ? "light" : "dark")}
+      >
+        {#key theme.theme}<Icon
+            name={theme.theme === "dark" ? "sun" : "moon"}
+            size={16}
+          />{/key}
+      </button>
       {#if admin || member}
         <button
           class="logout"

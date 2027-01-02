@@ -22,9 +22,8 @@
   import Team from "./lib/Team.svelte";
   import MemberPage from "./lib/Member.svelte";
   import { request, RequestError, type Snapshot, type Member } from "./lib/api";
-  import { createThemeStore } from "./lib/theme.svelte";
+  import { createThemeStore, type Theme } from "./lib/theme.svelte";
   const theme = createThemeStore();
-  theme.apply(theme.resolved);
   // Navigation follows the administrator's tasks, not database tables.
   const pages = $derived([
     t("Overview"),
@@ -448,9 +447,9 @@
           {t("Color scheme")}<select
             value={theme.theme}
             onchange={(e) =>
-              theme.set(e.currentTarget.value as "system" | "light" | "dark")}
+              theme.set(e.currentTarget.value as Theme)}
           >
-            <option value="system">{t("System")}</option><option value="light">
+            <option value="light">
               {t("Light")}
             </option><option value="dark">{t("Dark")}</option>
           </select>

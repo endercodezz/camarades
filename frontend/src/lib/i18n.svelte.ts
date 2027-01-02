@@ -1,4 +1,44 @@
 const ru = {
+  "One key for all your team’s models":
+    "Один ключ ко всем моделям команды",
+  "Camarades connects your coding tools to the models your administrator has chosen. No separate account with each provider.":
+    "Camarades связывает ваши инструменты с моделями, которые выбрал администратор. Отдельный аккаунт у каждого провайдера не нужен.",
+  "I don’t have an account yet":
+    "У меня ещё нет аккаунта",
+  "How it works":
+    "Как это работает",
+  "Your tool":
+    "Ваш инструмент",
+  "Your key":
+    "Ваш ключ",
+  "Team models":
+    "Модели команды",
+  "These are examples. Your administrator decides which models are available.":
+    "Это примеры. Какие модели доступны, решает администратор.",
+  "Setting up the gateway? Sign in as an administrator: the overview shows what to do first.":
+    "Настраиваете шлюз? Войдите как администратор: «Обзор» подскажет, с чего начать.",
+  "Client":
+    "Клиент",
+  "Sign in, press “Connect OpenCode” and run the command you get. All models of your key appear in OpenCode.":
+    "Войдите, нажмите «Подключить OpenCode» и выполните полученную команду. Все модели вашего ключа появятся в OpenCode.",
+  "Put your key in the CAMARADES_API_KEY environment variable. Replace MODEL with a model name from the dashboard.":
+    "Сохраните ключ в переменной окружения CAMARADES_API_KEY. Вместо MODEL укажите имя модели из панели.",
+  "Common questions":
+    "Частые вопросы",
+  "Why was my request declined?":
+    "Почему запрос отклонён?",
+  "I lost my key or someone else saw it":
+    "Я потерял ключ, или его увидел кто-то ещё",
+  "Ask the administrator to disable the old key and issue a new one. A key cannot be shown again.":
+    "Попросите администратора отключить старый ключ и выдать новый. Показать ключ повторно нельзя.",
+  "Does Camarades store my prompts?":
+    "Сохраняет ли Camarades мои запросы?",
+  "No. The log keeps the model, time and status, but not prompts or responses. The model provider does receive your request.":
+    "Тексты — нет. В журнале остаются модель, время и статус, но не запросы и ответы. Провайдер модели получает ваш запрос.",
+  "Switch to light theme":
+    "Включить светлую тему",
+  "Switch to dark theme":
+    "Включить тёмную тему",
   "Google sign-in complete. You can close this tab and return to the panel.":
     "Вход через Google завершён. Можно закрыть эту вкладку и вернуться в панель.",
   "Your API key":
@@ -96,14 +136,12 @@ const ru = {
   "Ask for an account": "Попросите аккаунт",
   "Your team administrator creates it and gives you a one-time password.":
     "Администратор команды создаст его и выдаст одноразовый пароль.",
-  "Sign in to the dashboard and change the password in Settings.":
-    "Войдите в панель и смените пароль в настройках.",
+  "Sign in and change the password": "Войдите и смените пароль",
+  "Use the one-time password, then set your own in Settings.":
+    "Введите одноразовый пароль, затем задайте свой в настройках.",
   "Get a personal API key": "Получите личный API-ключ",
   "The administrator issues it. The key is shown once, so save it right away.":
     "Его выпускает администратор. Ключ показывается один раз — сохраните его сразу.",
-  "Already have an account?": "Уже есть аккаунт?",
-  "Point your client to this address and use your personal key.":
-    "Укажите этот адрес в клиенте и используйте свой личный ключ.",
   "A model is the name the team uses in requests. It points to a provider and has its own daily limit.":
     "Модель — это имя, по которому команда обращается в запросах. Она указывает на провайдера и имеет свой суточный лимит.",
   "A request passes only while the team, the model and the key all have requests left. Limits reset at 00:00 UTC.":
@@ -158,8 +196,8 @@ const ru = {
   "Team not found": "Команда не найдена",
   "Privacy and cookies": "Конфиденциальность и cookies",
   "Terms of use": "Условия использования",
-  "Camarades uses no cookies. Your browser saves the language, theme and notice dismissal. The dashboard token stays in memory until you sign out or reload.":
-    "Camarades не использует cookies. В браузере остаются язык, тема и отметка о закрытии этого уведомления. Токен панели хранится в памяти до выхода или перезагрузки страницы.",
+  "Camarades uses no cookies. Your browser saves only the language and theme you choose. The dashboard token stays in memory until you sign out or reload.":
+    "Camarades не использует cookies. В браузере сохраняются только выбранные вами язык и тема. Токен панели хранится в памяти до выхода или перезагрузки страницы.",
   "The server stores accounts, password hashes, session records and encrypted secrets. The 30-day log includes key ID, model, route, time, duration, status, quota charge and error reason. It excludes prompts and responses.":
     "Сервер хранит учётные записи, хеши паролей, данные сеансов и зашифрованные секреты. В журнале за 30 дней видны идентификатор ключа, модель, маршрут, время, длительность, статус, списание квоты и причина ошибки. Тексты запросов и ответов в журнал не попадают.",
   "Model providers receive your request, including any history sent by your client. Ask your administrator about provider retention and backup schedules.":
@@ -170,9 +208,6 @@ const ru = {
     "Если ключ раскрыт, сразу сообщите администратору для его отключения. Проверяйте ответы модели перед использованием.",
   "This is a template. The server administrator is responsible for compliance with local laws.":
     "Это шаблон. Администратор сервера отвечает за соответствие законам своей юрисдикции.",
-  "Your browser remembers language, theme and notice dismissal. No cookies are used.":
-    "Браузер запоминает язык, тему и закрытие уведомления. Cookies не используются.",
-  "Got it": "Понятно",
   "After approval your account serves your team. When it reaches its limit, requests move to the next account.":
     "После одобрения аккаунт обслуживает вашу команду. Когда его лимит исчерпан, запросы переходят к следующему аккаунту.",
   "After approval, requests from your team to these models use your key and are billed to your provider account. Nobody, including administrators, can see the key. Make sure the provider’s terms allow team use.":
@@ -274,7 +309,6 @@ const ru = {
   "No ChatGPT account available": "Нет доступных аккаунтов ChatGPT",
   "Database unavailable": "База данных недоступна",
   "Invalid request": "Некорректный запрос",
-  "Private API gateway": "Приватный API-шлюз",
   Limits: "Лимиты",
   Access: "Доступ",
   "requests today": "запросов сегодня",
@@ -352,10 +386,6 @@ const ru = {
   "Cannot open credentials": "Не удалось расшифровать данные аккаунта",
   "Invalid ID": "Неверный ID",
   "Back to home": "На главную",
-  "One gateway for all": "Один шлюз для всех моделей",
-  "your team’s AI models": "вашей команды",
-  "Your administrator connects AI providers and sets limits. Each team member gets a personal API key to use the models.":
-    "Администратор подключает провайдеров ИИ и задаёт лимиты. Каждый участник команды получает персональный API-ключ для доступа к моделям.",
   "Sign in to the dashboard": "Войти в панель",
   "These limits apply inside Camarades. Providers may have separate limits.":
     "Эти лимиты действуют внутри Camarades. У провайдеров могут быть свои ограничения.",
@@ -410,7 +440,6 @@ const ru = {
   Models: "Модели",
   "API Keys": "API-ключи",
   Settings: "Настройки",
-  "Switch theme": "Сменить тему",
   "Gateway administration": "Управление шлюзом",
   "Connecting…": "Подключение…",
   "Sign in": "Войти",
@@ -442,7 +471,6 @@ const ru = {
   "Use a personal key with this endpoint. Remote clients need the team’s HTTPS address.":
     "Используйте персональный ключ. Для удалённых клиентов укажите HTTPS-адрес команды.",
   "Color scheme": "Тема",
-  System: "Системная",
   Light: "Светлая",
   Dark: "Тёмная",
   "Add a provider first to connect a model.":

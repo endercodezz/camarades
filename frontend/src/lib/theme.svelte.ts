@@ -1,63 +1,38 @@
-export type Theme = "light" | "dark" | "system";
+export type Theme = "light" | "dark";
 
 const THEME_KEY = "camarades.theme";
 
-function resolveTheme(theme: Theme): "light" | "dark" {
-  if (theme !== "system") return theme;
+// Until the user picks a theme, start with the one the device prefers.
+// Older versions could also store "system", which means the same.
+function initialTheme(): Theme {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "light" || saved === "dark") return saved;
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
 }
 
-function applyThemeAttribute(theme: "light" | "dark") {
+function apply(theme: Theme) {
   document.documentElement.setAttribute("data-theme", theme);
   document.documentElement.style.colorScheme = theme;
-}
-
-function applyMeta(theme: "light" | "dark") {
-  const meta = document.querySelector(
+  const meta = document.querySelector<HTMLMetaElement>(
     'meta[name="theme-color"]',
-  ) as HTMLMetaElement | null;
-  if (meta) {
-    meta.content = theme === "dark" ? "#0d1117" : "#ffffff";
-  }
-}
-
-function apply(theme: "light" | "dark") {
-  applyThemeAttribute(theme);
-  applyMeta(theme);
+  );
+  if (meta) meta.content = theme === "dark" ? "#0d1117" : "#ffffff";
 }
 
 export function createThemeStore() {
-  const saved = (localStorage.getItem(THEME_KEY) as Theme | null) ?? "system";
-  let theme = $state<Theme>(saved);
-  let resolved = $state<"light" | "dark">(resolveTheme(saved));
-
-  function set(value: Theme) {
-    theme = value;
-    resolved = resolveTheme(value);
-    localStorage.setItem(THEME_KEY, value);
-    apply(resolved);
-  }
-
-  window
-    .matchMedia("(prefers-color-scheme: dark)")
-    .addEventListener("change", (event) => {
-      if (theme === "system") {
-        resolved = event.matches ? "dark" : "light";
-        apply(resolved);
-      }
-    });
+  let theme = $state<Theme>(initialTheme());
+  apply(theme);
 
   return {
     get theme() {
       return theme;
     },
-    get resolved() {
-      return resolved;
+    set(value: Theme) {
+      theme = value;
+      localStorage.setItem(THEME_KEY, value);
+      apply(value);
     },
-    set,
-
-    apply,
   };
 }

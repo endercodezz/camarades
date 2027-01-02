@@ -14,11 +14,7 @@
   stroke-linejoin="round"
   aria-hidden="true"
 >
-  {#if name === "desktop"}
-    <rect x="2" y="4" width="20" height="13" rx="2" /><path
-      d="M12 17v4M8 21h8"
-    />
-  {:else if name === "copy"}
+  {#if name === "copy"}
     <rect x="8" y="8" width="13" height="13" rx="2" /><path
       d="M15 5V3H3v12h2"
     />

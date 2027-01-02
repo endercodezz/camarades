@@ -271,6 +271,10 @@ select {
   padding-inline: 24px;
   margin-inline: auto;
 }
+/* The public page is wider, and the header and footer stay aligned with it. */
+:root:has(.home) .wrap {
+  max-width: 1560px;
+}
 main.wrap {
   padding-block: 32px 64px;
 }

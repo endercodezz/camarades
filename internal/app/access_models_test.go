@@ -181,6 +181,10 @@ func testModelAccess(t *testing.T, db *postgres.DB, call apiCall, login func(str
 	if got := take(); got != "second" {
 		t.Fatal("no connection: ", got)
 	}
+	var kind string
+	if err := db.QueryRow(t.Context(), "SELECT diagnostic->>'kind' FROM providers WHERE id=$1", dead).Scan(&kind); err != nil || kind != "network" {
+		t.Fatal("failed primary was hidden by backup success", kind, err)
+	}
 	// A too long conversation is recognizable, but provider text stays private.
 	status["first"] = 499
 	if body := want("open", 400).Body.String(); !strings.Contains(body, "context_length_exceeded") || strings.Contains(body, "9000") {
@@ -209,6 +213,9 @@ func testModelAccess(t *testing.T, db *postgres.DB, call apiCall, login func(str
 	}
 	if code, paused := fault(); code != nil || paused {
 		t.Fatal("replacement keeps the old state")
+	}
+	if err := db.QueryRow(t.Context(), "SELECT coalesce(diagnostic->>'kind','') FROM providers WHERE id=$1", first).Scan(&kind); err != nil || kind != "" {
+		t.Fatal("new key inherited the previous diagnostic", kind, err)
 	}
 	take()
 	want("open", 200)

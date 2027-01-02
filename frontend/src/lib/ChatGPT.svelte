@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ConnectionStatus from "./ConnectionStatus.svelte";
+  import { connectionStatus } from "./diagnostics";
   import { confirmAction } from "./Confirmation.svelte";
   import { onDestroy } from "svelte";
   import { addedRows, appear } from "./motion";
@@ -209,15 +211,7 @@
                 {formatDateTime(account.checked)}
               </td>
               <td>
-                {account.status !== "approved"
-                  ? account.status === "pending"
-                    ? t("Awaiting approval")
-                    : t("Rejected")
-                  : !account.enabled
-                  ? t("Disabled")
-                  : account.paused
-                    ? t("Paused until") + " " + formatDateTime(account.paused)
-                    : t("Enabled")}
+                <ConnectionStatus result={connectionStatus(account)} />
               </td>
               <td>
                 <div class="actions">

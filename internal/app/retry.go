@@ -1,9 +1,7 @@
 package app
 
 import (
-	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -54,19 +52,6 @@ type upstream struct {
 	secret []byte
 }
 
-// pause sets an account aside. A shorter pause never replaces a longer one.
-func (g *gateway) pause(u upstream, until time.Time) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	query, args := "UPDATE "+u.table+" SET blocked_until=greatest(blocked_until,$1) WHERE id=$2", []any{until, u.id}
-	if u.secret != nil {
-		query, args = query+" AND secret=$3", append(args, u.secret)
-	}
-	if _, err := g.db.Exec(ctx, query, args...); err != nil {
-		log.Printf("could not pause %s %d", u.table, u.id)
-	}
-}
-
 // setAside handles an answer that belongs to the account rather than to the
 // request: an exhausted limit or a refused credential. It reports whether
 // another account may take over, pauses this one and closes the answer.
@@ -74,10 +59,10 @@ func (g *gateway) setAside(w http.ResponseWriter, u upstream, resp *http.Respons
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
 		note(w, "%s: limit reached, switched", u.label)
-		g.pause(u, limit())
+		g.observe(u, httpEvent(resp.StatusCode, resp.Header.Get("Retry-After")), limit())
 	case 401, 402, 403:
 		note(w, "%s: HTTP %d, skipped", u.label, resp.StatusCode)
-		g.pause(u, time.Now().Add(refusedPause))
+		g.observe(u, httpEvent(resp.StatusCode, ""), time.Now().Add(refusedPause))
 	default:
 		return false
 	}

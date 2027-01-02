@@ -106,7 +106,7 @@ func (g *gateway) askCodex(ctx context.Context, a *codexAccount, url string, bod
 		req.Header.Set("User-Agent", "camarades")
 		resp, err := g.client.Do(req)
 		if err != nil {
-			return nil, unreachable
+			return nil, errors.Join(unreachable, err)
 		}
 		if resp.StatusCode != 401 || attempt > 0 {
 			return resp, nil
@@ -131,7 +131,7 @@ type codexReply struct {
 
 // relayCodex walks the accounts in order. It moves on only before any byte has
 // reached the client and only when an account is out of quota or signed out.
-func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string, body []byte, reply codexReply) int {
+func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string, body []byte, reply codexReply) (status int) {
 	var lastID int
 	for {
 		a := new(codexAccount)
@@ -154,13 +154,14 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			return 499
 		}
 		if errors.Is(err, unreachable) {
+			g.observe(a.account(), transportEvent(exchangeStatus(r.Context(), err)), time.Time{})
 			fail(w, 502, "Provider unavailable")
 			return 502
 		}
 		if err != nil {
 			log.Print("ChatGPT account unavailable ", a.id)
 			note(w, "ChatGPT %s: sign-in failed, skipped", a.name)
-			g.pause(a.account(), time.Now().Add(time.Minute))
+			g.observe(a.account(), connectionEvent{Kind: "auth"}, time.Now().Add(time.Minute))
 			continue
 		}
 		limit := func() time.Time {
@@ -178,12 +179,13 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 			stream, failure, err := codex.Peek(resp.Body)
 			if err != nil {
 				resp.Body.Close()
+				g.observe(a.account(), transportEvent(exchangeStatus(r.Context(), err)), time.Time{})
 				return failExchange(w, r.Context(), err)
 			}
 			if failure != nil && codex.LimitReached(failure) {
 				resp.Body.Close()
 				note(w, "ChatGPT %s: limit reached, switched", a.name)
-				g.pause(a.account(), codex.Blocked(failure, 0, time.Now()))
+				g.observe(a.account(), connectionEvent{Kind: "limit"}, codex.Blocked(failure, 0, time.Now()))
 				continue
 			}
 			if failure != nil && contextExceeded(failure) {
@@ -196,6 +198,7 @@ func (g *gateway) relayCodex(w http.ResponseWriter, r *http.Request, base string
 				io.Closer
 			}{stream, resp.Body}
 		}
+		defer g.finished(a.account(), resp, &status)
 		defer resp.Body.Close()
 		note(w, "via ChatGPT %s", a.name)
 		if resp.StatusCode >= 300 {

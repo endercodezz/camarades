@@ -1,13 +1,14 @@
 <script lang="ts">
+  import ConnectionStatus from "./ConnectionStatus.svelte";
+  import { modelStatus, providerStatus } from "./diagnostics";
   import { confirmAction } from "./Confirmation.svelte";
   import { t } from "./i18n.svelte";
-  import { limitFrom, type Model, type Provider, type Snapshot } from "./api";
+  import { limitFrom, type Provider, type Snapshot } from "./api";
   import Icon from "./Icon.svelte";
   import ModelDiscovery from "./ModelDiscovery.svelte";
   import PublishModels from "./PublishModels.svelte";
   import ProviderFields from "./ProviderFields.svelte";
   import { addedRows } from "./motion";
-  import { formatDateTime } from "./format";
   import Fallbacks from "./Fallbacks.svelte";
   import LimitField from "./LimitField.svelte";
   import ReplaceKey from "./ReplaceKey.svelte";
@@ -35,18 +36,6 @@
   const selected = $derived(data.providers.find((p) => p.id === provider));
   const keyed = (p: Provider) =>
     ["openai", "anthropic", "opencode"].includes(p.protocol);
-  function status(item: Model | Provider) {
-    if ("status" in item && item.status !== "approved")
-      return item.status === "pending" ? t("Awaiting approval") : t("Rejected");
-    if (!item.enabled) return t("Disabled");
-    if ("available" in item && !item.available)
-      return t("No working provider");
-    if ("fault" in item && item.fault)
-      return t("Key refused") + " · HTTP " + item.fault;
-    if ("paused" in item && item.paused)
-      return t("Paused until") + " " + formatDateTime(item.paused);
-    return t("Enabled");
-  }
   async function add(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
     const payload =
@@ -179,19 +168,11 @@
               {/if}
             </td>
             <td>
-              <span
-                class={[
-                  "status",
-                  {
-                    enabled:
-                      item.enabled &&
-                      (!("available" in item) || item.available) &&
-                      (!("fault" in item) || (!item.fault && !item.paused)),
-                  },
-                ]}
-              >
-                {status(item)}
-              </span>
+              <ConnectionStatus
+                result={"providerId" in item
+                  ? modelStatus(data, item)
+                  : providerStatus(data, item)}
+              />
               {#if "moved" in item && item.moved}<br /><small class="detail">
                   {t("The owner moved to another team, so this key no longer serves the old one.")}
                 </small>{/if}

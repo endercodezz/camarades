@@ -123,7 +123,7 @@ func (g *gateway) connectChatGPT(w http.ResponseWriter, r *http.Request, device 
 	} else if id == 0 {
 		err = g.db.QueryRow(ctx, "INSERT INTO chatgpt_accounts(name,sealed,limits,consented) VALUES($1,$2,$3,now()) RETURNING id", name, sealed, result.Limits).Scan(&id)
 	} else {
-		err = g.db.QueryRow(ctx, "UPDATE chatgpt_accounts SET sealed=$1,limits=$2,checked=now(),blocked_until=NULL WHERE id=$3 AND sealed=$4 RETURNING id", sealed, result.Limits, id, previous).Scan(&id)
+		err = g.db.QueryRow(ctx, "UPDATE chatgpt_accounts SET sealed=$1,limits=$2,checked=now(),blocked_until=NULL,diagnostic=NULL WHERE id=$3 AND sealed=$4 RETURNING id", sealed, result.Limits, id, previous).Scan(&id)
 	}
 	if err == nil && from == nil {
 		_, err = g.db.Exec(ctx, codexProvider)

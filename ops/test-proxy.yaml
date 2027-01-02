@@ -1,0 +1,5 @@
+services:
+  proxy:
+    # Let Docker allocate a loopback port even when the runner already uses 443.
+    ports: !override
+      - "127.0.0.1::443"

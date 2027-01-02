@@ -148,26 +148,29 @@ jobs:
           (cd .tmp/dist && sha256sum -c SHA256SUMS)
       - name: Install with one command
         run: |
+          sudo install -D -m 644 ops/test-proxy.yaml "$CAMARADES_DIR/compose.override.yaml"
           sudo --preserve-env=CAMARADES_DIR env CAMARADES_BUNDLE=.tmp/dist/camarades-deploy.tar.gz \
             CAMARADES_IMAGE=camarades-ci CAMARADES_VERSION=test \
             sh .tmp/dist/install.sh localhost | tee .tmp/install.log
           grep -q "Administrator login: admin" .tmp/install.log
+          proxy="$(cd "$CAMARADES_DIR" && sudo docker compose port proxy 443)"
+          https() { curl -sk --connect-to "localhost:443:$proxy" "$@"; }
           for attempt in $(seq 30); do
-            status="$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/healthz || true)"
+            status="$(https -o /dev/null -w '%{http_code}' https://localhost/healthz || true)"
             [ "$status" = 204 ] && break
             sleep 2
           done
           test "$status" = 204
-          curl -sk -D - -o /dev/null https://localhost/ | tee .tmp/headers.txt
+          https -D - -o /dev/null https://localhost/ | tee .tmp/headers.txt
           grep -qi '^strict-transport-security:' .tmp/headers.txt
           grep -qi '^referrer-policy: no-referrer' .tmp/headers.txt
           if grep -qi '^server:' .tmp/headers.txt; then echo '::error::Server header exposed'; exit 1; fi
-          curl -sk https://localhost/ | grep -q Camarades
-          test "$(curl -sk -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer x' https://localhost/admin/state)" = 401
+          https https://localhost/ | grep -q Camarades
+          test "$(https -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer x' https://localhost/admin/state)" = 401
       - name: Update keeps data, local changes and the administrator
         run: |
           printf '\n# local edit\n' | sudo tee -a "$CAMARADES_DIR/Caddyfile" >/dev/null
-          printf 'services:\n  gateway:\n    environment:\n      LOCAL_OVERRIDE: "kept"\n' | sudo tee "$CAMARADES_DIR/compose.override.yaml" >/dev/null
+          printf '  gateway:\n    environment:\n      LOCAL_OVERRIDE: "kept"\n' | sudo tee -a "$CAMARADES_DIR/compose.override.yaml" >/dev/null
           sudo --preserve-env=CAMARADES_DIR env CAMARADES_BUNDLE=.tmp/dist/camarades-deploy.tar.gz \
             CAMARADES_IMAGE=camarades-ci CAMARADES_VERSION=test \
             sh .tmp/dist/install.sh update | tee .tmp/update.log

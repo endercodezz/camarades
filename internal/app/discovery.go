@@ -95,7 +95,7 @@ func (g *gateway) providerModels(w http.ResponseWriter, r *http.Request) {
 			fail(w, 503, "Provider unavailable")
 			return
 		}
-		ids, ok = g.listModels(w, r, protocol, base, string(key))
+		ids, ok = g.listModels(w, r, protocol, base, string(key), upstream{table: "providers", id: id, secret: sealed})
 	}
 	if !ok {
 		return
@@ -147,13 +147,13 @@ func (g *gateway) codexModels(w http.ResponseWriter, r *http.Request, base strin
 }
 
 func (g *gateway) discover(w http.ResponseWriter, r *http.Request, base, key string) {
-	if ids, ok := g.listModels(w, r, "openai", base, key); ok {
+	if ids, ok := g.listModels(w, r, "openai", base, key, upstream{}); ok {
 		send(w, 200, ids)
 	}
 }
 
 // listModels reads the model list of a provider key, or answers with the error.
-func (g *gateway) listModels(w http.ResponseWriter, r *http.Request, protocol, base, key string) ([]string, bool) {
+func (g *gateway) listModels(w http.ResponseWriter, r *http.Request, protocol, base, key string, u upstream) ([]string, bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	target := base + "/models"
@@ -176,11 +176,15 @@ func (g *gateway) listModels(w http.ResponseWriter, r *http.Request, protocol, b
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
+		g.observe(u, transportEvent(exchangeStatus(ctx, err)), time.Time{})
 		failExchange(w, ctx, err)
 		return nil, false
 	}
 	defer resp.Body.Close()
 	body, ok := readList(w, ctx, resp)
+	if resp.StatusCode >= 300 {
+		g.observe(u, httpEvent(resp.StatusCode, resp.Header.Get("Retry-After")), time.Time{})
+	}
 	if !ok {
 		return nil, false
 	}
@@ -189,6 +193,7 @@ func (g *gateway) listModels(w http.ResponseWriter, r *http.Request, protocol, b
 		fail(w, 502, "Invalid model list")
 		return nil, false
 	}
+	g.observe(u, httpEvent(200, ""), time.Time{})
 	ids := []string{}
 	for _, m := range list.Data {
 		// Google lists its models as models/NAME and accepts the bare name.

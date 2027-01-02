@@ -50,15 +50,15 @@ type openCodeRoute struct {
 // relayOpenCode tries the model's own OpenCode account first, then the other
 // active accounts of the same plan that the team may use. It moves on only
 // when an account answers 429, 401, 402 or 403, before anything reached the client.
-func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route openCodeRoute, body []byte) int {
+func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route openCodeRoute, body []byte) (status int) {
 	tried := []int{}
 	for {
 		k := keyRoute{protocol: "opencode", base: route.base}
-		err := g.db.QueryRow(r.Context(), `SELECT id,name,secret,fault IS NOT NULL FROM live_providers p
+		err := g.db.QueryRow(r.Context(), `SELECT id,name,secret FROM live_providers p
  WHERE protocol='opencode' AND base=$1 AND NOT id=ANY($2)
  AND (blocked_until IS NULL OR blocked_until<=now())
  AND (owner IS NULL OR EXISTS(SELECT 1 FROM accounts o WHERE o.id=p.owner AND o.team_id=$3))
- ORDER BY id=$4 DESC,id LIMIT 1`, route.base, tried, route.team, route.provider).Scan(&k.id, &k.name, &k.sealed, &k.faulty)
+ ORDER BY id=$4 DESC,id LIMIT 1`, route.base, tried, route.team, route.provider).Scan(&k.id, &k.name, &k.sealed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			break
 		}
@@ -87,14 +87,15 @@ func (g *gateway) relayOpenCode(w http.ResponseWriter, r *http.Request, route op
 		resp, err := g.client.Do(req)
 		if err != nil {
 			// The request may have reached OpenCode: do not repeat it elsewhere.
+			g.observe(k.account(), transportEvent(exchangeStatus(r.Context(), err)), time.Time{})
 			return failExchange(w, r.Context(), err)
 		}
-		g.trackFault(k, resp.StatusCode)
 		account := k.account()
 		account.label = "OpenCode " + k.name
 		if g.setAside(w, account, resp, func() time.Time { return pauseUntil(resp.Header.Get("Retry-After"), time.Now()) }) {
 			continue
 		}
+		defer g.finished(account, resp, &status)
 		defer resp.Body.Close()
 		if len(tried) > 1 {
 			note(w, "via OpenCode %s", k.name)

@@ -217,7 +217,10 @@ func (g *gateway) decide(w http.ResponseWriter, r *http.Request) {
 		var err error
 		tag, err = tx.Exec(ctx, "UPDATE "+table+" SET status=$1 WHERE id=$2 AND status='pending'", status, id)
 		if err == nil && tag.RowsAffected() == 1 && table == "gemini_accounts" && status == "approved" {
-			_, err = tx.Exec(ctx, geminiProvider)
+			var kind string
+			if err = tx.QueryRow(ctx, "SELECT kind FROM gemini_accounts WHERE id=$1", id).Scan(&kind); err == nil {
+				_, err = tx.Exec(ctx, googleProvider(kind))
+			}
 			return err
 		}
 		if err != nil || table != "providers" || status != "rejected" || tag.RowsAffected() == 0 {

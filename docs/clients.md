@@ -131,6 +131,8 @@ Anthropic, OpenCode и Muse получают запрос в родном фор
 | DELETE /admin/accounts/1/sessions | Завершить все сеансы аккаунта |
 | POST /auth/logout-others | Завершить остальные сеансы своего аккаунта. Нужен Bearer текущей сессии |
 | POST /admin/providers | `{"name":"OpenAI","protocol":"openai","base":"https://api.openai.com/v1","secret":"<provider key>","consent":true}` |
+| POST /admin/antigravity/login, /me/antigravity/login | `{"consent":true}` возвращает ссылку `url` и `ticket` для завершения входа |
+| POST /admin/antigravity/import, /me/antigravity/import | `{"name":"Work","consent":true,"ticket":"…","callback":"<адрес возврата>"}` или `{"name":"Work","consent":true,"auth":{"refresh_token":"…"}}`. Дальше аккаунтом управляют маршруты `/gemini/{id}` |
 | POST /admin/gemini/client | Сохранить общий OAuth-клиент: `{"client":{"clientID":"…","clientSecret":"…","redirectURI":"https://ваш-домен/auth/gemini/callback"},"consent":true}` |
 | POST /admin/gemini/login, /me/gemini/login | `{"name":"Work","project":"my-project","consent":true}` возвращает ссылку для входа в том же браузере. Необязательное поле `client` задаёт свой OAuth-клиент для этого аккаунта |
 | POST /admin/gemini/{id}/approve, /admin/gemini/{id}/reject | Одобрить или отклонить предложение |

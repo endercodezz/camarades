@@ -2,7 +2,9 @@ package app
 
 import (
 	"camarades/internal/anthropic"
+	"camarades/internal/antigravity"
 	"camarades/internal/codex"
+	"context"
 	"encoding/json"
 	"net/http"
 )
@@ -21,7 +23,7 @@ func (g *gateway) prepareAccount(w http.ResponseWriter, r *http.Request, main ke
 			payload, err = prepareMessages(base, payload)
 		case "codex":
 			payload, err = anthropic.ToChat(payload, anthropic.Style{Effort: true})
-		case "gemini":
+		case "gemini", "antigravity":
 			fitOutput(protocol, base, payload)
 			payload, err = anthropic.ToChat(payload, anthropic.Style{Signatures: true})
 		}
@@ -36,6 +38,13 @@ func (g *gateway) prepareAccount(w http.ResponseWriter, r *http.Request, main ke
 		// ChatGPT always reports usage and its stream is translated.
 		strip = requestUsage(payload)
 	}
+	answer := func(resp *http.Response) int {
+		meter(w, resp, strip)
+		if messages {
+			return g.answerMessages(w, r.Context(), resp, model)
+		}
+		return g.pass(r.Context(), w, resp)
+	}
 	switch protocol {
 	case "gemini":
 		body, err := geminiChat(payload)
@@ -44,12 +53,34 @@ func (g *gateway) prepareAccount(w http.ResponseWriter, r *http.Request, main ke
 			return nil
 		}
 		return func() int {
-			return g.relayGemini(w, r.Context(), team, body, func(resp *http.Response) int {
-				meter(w, resp, strip)
-				if messages {
-					return g.answerMessages(w, r.Context(), resp, model)
-				}
-				return g.pass(r.Context(), w, resp)
+			return g.relayGemini(w, r.Context(), team, googleCall{kind: protocol, label: "Gemini",
+				ask: func(ctx context.Context, a geminiAccount) (*http.Response, error) {
+					return g.askGemini(ctx, a, team, body)
+				},
+				answer: answer,
+			})
+		}
+	case "antigravity":
+		if adaptHistory(payload, history{dropReasoning: true}) != nil {
+			fail(w, 400, "Invalid request")
+			return nil
+		}
+		in, err := antigravity.FromChat(payload)
+		if err != nil {
+			fail(w, 400, "Invalid request")
+			return nil
+		}
+		return func() int {
+			return g.relayGemini(w, r.Context(), team, googleCall{kind: protocol, label: "Antigravity", model: in.Model,
+				ask: func(ctx context.Context, a geminiAccount) (*http.Response, error) {
+					return g.askAntigravity(ctx, a, team, in)
+				},
+				answer: func(resp *http.Response) int {
+					if err := serveAntigravity(resp, in); err != nil {
+						return failExchange(w, r.Context(), err)
+					}
+					return answer(resp)
+				},
 			})
 		}
 	case "codex":

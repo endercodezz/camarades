@@ -121,8 +121,9 @@ test("subscription pools exclude moved and other-team accounts", () => {
   const { data, model } = setup("gemini");
   model.fallbacks = [];
   data.gemini = [
-    { ...base, team: 2, diagnostic: ok },
-    { ...base, team: 1, diagnostic: auth },
+    { ...base, kind: "gemini", team: 2, diagnostic: ok },
+    { ...base, kind: "gemini", team: 1, diagnostic: auth },
+    { ...base, kind: "antigravity", team: 1, diagnostic: ok },
   ] as Snapshot["gemini"];
   assert.equal(modelStatus(data, model).reason, "auth");
   data.gemini[0].team = null;

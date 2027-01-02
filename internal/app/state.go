@@ -7,7 +7,7 @@ import (
 )
 
 const snapshot = `SELECT json_build_object(
- 'gemini',ARRAY(SELECT json_build_object('id',id,'name',name,'project',project,'diagnostic',diagnostic,'live',EXISTS(SELECT 1 FROM live_gemini l WHERE l.id=gemini_accounts.id),'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END,'status',status,'owner',(SELECT name FROM accounts WHERE id=gemini_accounts.owner),'moved',EXISTS(SELECT 1 FROM accounts a WHERE a.id=gemini_accounts.owner AND a.team_id<>gemini_accounts.team_id),'team',team_id,'consented',consented) FROM gemini_accounts ORDER BY status='pending' DESC, id),
+ 'gemini',ARRAY(SELECT json_build_object('id',id,'name',name,'kind',kind,'project',project,'diagnostic',diagnostic,'live',EXISTS(SELECT 1 FROM live_gemini l WHERE l.id=gemini_accounts.id),'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END,'status',status,'owner',(SELECT name FROM accounts WHERE id=gemini_accounts.owner),'moved',EXISTS(SELECT 1 FROM accounts a WHERE a.id=gemini_accounts.owner AND a.team_id<>gemini_accounts.team_id),'team',team_id,'consented',consented) FROM gemini_accounts ORDER BY status='pending' DESC, id),
  'chatgpt',ARRAY(SELECT json_build_object('id',id,'name',name,'limits',limits,'diagnostic',diagnostic,'live',EXISTS(SELECT 1 FROM live_chatgpt l WHERE l.id=chatgpt_accounts.id),'checked',checked,'enabled',enabled,'paused',CASE WHEN blocked_until>now() THEN blocked_until END,'status',status,'owner',(SELECT name FROM accounts WHERE id=chatgpt_accounts.owner),'moved',EXISTS(SELECT 1 FROM accounts a WHERE a.id=chatgpt_accounts.owner AND a.team_id<>chatgpt_accounts.team_id),'team',team_id,'consented',consented) FROM chatgpt_accounts ORDER BY status='pending' DESC, id),
  'team', (SELECT json_build_object('name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'tokenDaily',token_daily,'tokens',CASE WHEN day=current_date THEN tokens ELSE 0 END) FROM team WHERE id=1),
  'teams', ARRAY(SELECT json_build_object('id',id,'name',name,'daily',daily,'used',CASE WHEN day=current_date THEN used ELSE 0 END,'tokenDaily',token_daily,'tokens',CASE WHEN day=current_date THEN tokens ELSE 0 END,'defaultKeyDaily',default_key_daily) FROM team ORDER BY id),
@@ -135,7 +135,7 @@ func (g *gateway) me(w http.ResponseWriter, r *http.Request) {
  FROM models m WHERE m.team_id=t.id AND m.enabled
  AND (EXISTS(SELECT 1 FROM api_keys k WHERE k.account=a.id AND k.enabled AND key_allows(k,m.id)) OR NOT EXISTS(SELECT 1 FROM api_keys k WHERE k.account=a.id AND k.enabled)) AND EXISTS(SELECT 1 FROM live_routes l WHERE l.model=m.id) ORDER BY m.name),
  'offers',json_build_object(
-  'gemini',ARRAY(SELECT json_build_object('id',g.id,'name',g.name,'project',g.project,'status',g.status,'enabled',g.enabled,'moved',g.team_id<>a.team_id)
+  'gemini',ARRAY(SELECT json_build_object('id',g.id,'name',g.name,'kind',g.kind,'project',g.project,'status',g.status,'enabled',g.enabled,'moved',g.team_id<>a.team_id)
    FROM gemini_accounts g WHERE g.owner=a.id ORDER BY g.id),
   'providers',ARRAY(SELECT json_build_object('id',p.id,'name',p.name,'base',p.base,'protocol',p.protocol,'status',p.status,'enabled',p.enabled,
    'moved',EXISTS(SELECT 1 FROM models m WHERE m.provider=p.id AND m.team_id<>a.team_id),

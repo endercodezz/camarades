@@ -76,7 +76,12 @@ export type Member = {
   keys: (Group & { id: number; models: string[] | null })[];
   models: Group[];
   offers: {
-    gemini: (Item & { project: string; status: OfferStatus; moved: boolean })[];
+    gemini: (Item & {
+      kind: "gemini" | "antigravity";
+      project: string;
+      status: OfferStatus;
+      moved: boolean;
+    })[];
     providers: {
       id: number;
       name: string;
@@ -114,6 +119,7 @@ export type Snapshot = {
   release: Release;
   gemini: (Item &
     Connection & {
+      kind: "gemini" | "antigravity";
       project: string;
       paused: string | null;
       moved: boolean;
@@ -170,8 +176,9 @@ export async function request<T>(
   method = "GET",
   body?: object,
   signal?: AbortSignal,
+  wait = 15000,
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(15000);
+  const timeout = AbortSignal.timeout(wait);
   const response = await fetch(path.startsWith("/") ? path : "/admin/" + path, {
     method,
     headers: {

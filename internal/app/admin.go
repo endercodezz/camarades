@@ -275,7 +275,7 @@ func (g *gateway) update(w http.ResponseWriter, r *http.Request) {
 		}
 	case "gemini":
 		if v.Enabled != nil {
-			g.change(w, r, "UPDATE gemini_accounts SET enabled=$1,"+resume+" WHERE id=$2", *v.Enabled, id)
+			g.change(w, r, "UPDATE gemini_accounts SET enabled=$1,paused_models=CASE WHEN $1 THEN '{}' ELSE paused_models END,"+resume+" WHERE id=$2", *v.Enabled, id)
 			return
 		}
 	}

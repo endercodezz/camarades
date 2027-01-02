@@ -297,6 +297,7 @@ const ru = {
   "Start over": "Начать заново",
   "Complete sign-in within 10 minutes in this browser. Keep this tab open.":
     "Завершите вход в этом браузере в течение 10 минут. Оставьте эту вкладку открытой.",
+  "All Antigravity accounts are paused": "Все аккаунты Antigravity на паузе до сброса лимитов",
   "No Gemini account available": "Нет доступных аккаунтов Gemini",
   "All Gemini accounts are paused": "Все аккаунты Gemini на паузе до сброса лимитов",
   "Invalid Gemini model": "Проверьте ID модели Gemini",
@@ -532,8 +533,22 @@ const ru = {
   "Team member": "Участник команды",
   "Provider name": "Название провайдера",
   "OpenAI-compatible": "OpenAI-совместимый",
-  "Antigravity CLI key": "Ключ Antigravity CLI",
-  "Google account": "Аккаунт Google",
+  "Antigravity subscription": "Подписка Antigravity",
+  "Google accounts": "Аккаунты Google",
+  "Connect your own Google account with an Antigravity subscription. No Google Cloud project or OAuth client is needed.":
+    "Подключите свой аккаунт Google с подпиской Antigravity. Проект Google Cloud и OAuth-клиент не нужны.",
+  "Administrator accounts serve all teams. When a model reaches its limit, requests move to the next account.":
+    "Аккаунты администратора обслуживают все команды. Когда лимит модели исчерпан, запросы переходят к следующему аккаунту.",
+  "Google does not allow using a subscription outside its own applications and may suspend the account. Do not connect your main account.":
+    "Google не разрешает использовать подписку вне своих приложений и может заблокировать аккаунт. Не подключайте основной аккаунт.",
+  "After sign-in the browser opens a localhost page that does not load. This is expected: copy its full address.":
+    "После входа браузер откроет страницу localhost, которая не загрузится. Так и должно быть: скопируйте её полный адрес.",
+  "Address of the page that did not load": "Адрес незагрузившейся страницы",
+  "Connect account": "Подключить аккаунт",
+  "Import JSON file": "Импортировать файл JSON",
+  "Invalid Antigravity account file": "В файле нет refresh_token аккаунта Antigravity",
+  "Antigravity is not available for this Google account": "Antigravity недоступен для этого аккаунта Google",
+  "No Antigravity account available": "Нет доступного аккаунта Antigravity",
   "Paste the Gemini API key from Google AI Studio that you use with Antigravity CLI. Requests use the key’s quota.":
     "Вставьте ключ Gemini из Google AI Studio, который используете в Antigravity CLI. Запросы расходуют квоту ключа.",
   "Gemini (API key)": "Gemini (ключ)",

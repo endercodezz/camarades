@@ -3,9 +3,8 @@
   import Icon from "./Icon.svelte";
   import ClientSetup from "./ClientSetup.svelte";
   import CodeBlock from "./CodeBlock.svelte";
-  // Client settings. Examples read the key from CAMARADES_API_KEY. Without
-  // keys the block is shown on the public page before sign-in.
-  let { models = [], keys }: { models?: string[]; keys?: number } = $props();
+  // Client settings. Examples read the key from CAMARADES_API_KEY.
+  let { models, keys }: { models: string[]; keys: number } = $props();
   const base = location.origin + "/v1";
   const curl = $derived(
     `curl ${base}/chat/completions \\
@@ -27,11 +26,9 @@
       <h3>{t("Other clients")}</h3>
     {/if}
     <p>
-      {keys === undefined
-        ? t("Point your client to this address and use your personal key.")
-        : keys
-          ? t("Any client of the OpenAI or Anthropic API works with this address and your key.")
-          : t("You have no API key yet. Ask your administrator to issue one.")}
+      {keys
+        ? t("Any client of the OpenAI or Anthropic API works with this address and your key.")
+        : t("You have no API key yet. Ask your administrator to issue one.")}
       {t("Put it in the CAMARADES_API_KEY environment variable.")}
     </p>
     <CodeBlock title={t("Client base URL")} text={base} />

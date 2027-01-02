@@ -429,37 +429,11 @@ nav a:hover {
   color: var(--ink);
   font-weight: 600;
 }
-.theme {
-  position: relative;
-}
 .square {
   width: 32px;
   padding: 0;
   color: var(--muted);
 }
-.menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  background: var(--card);
-  border: var(--border);
-  border-radius: var(--radius);
-  padding: 4px;
-  box-shadow: 0 4px 12px #0104091a;
-  min-width: 166px;
-}
-.menu button {
-  display: flex;
-  width: 100%;
-  border: 0;
-  background: none;
-  justify-content: start;
-  padding: 6px 8px;
-}
-.menu .icon:nth-child(2) {
-  margin-left: auto;
-}
-
 /* Profile, README and counters */
 .layout {
   display: grid;
@@ -1150,12 +1124,6 @@ dialog .actions {
   .heading h1 {
     font-size: 21px;
   }
-  .home .subtitle {
-    font-size: clamp(16px, 4.6vw, 20px);
-  }
-  .home .identity {
-    grid-template-columns: min(24vw, 96px) minmax(0, 1fr);
-  }
   .quota {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -1180,9 +1148,6 @@ dialog .actions {
 }
 
 @media (max-width: 375px) {
-  .home .identity {
-    grid-template-columns: 80px minmax(0, 1fr);
-  }
   .bar:has(.tools a) nav {
     gap: 14px;
     font-size: 13px;
@@ -1253,7 +1218,6 @@ button:disabled.waiting {
 .member,
 .secret,
 .setup,
-.menu,
 dialog[open] {
   animation: reveal var(--switch) var(--ease);
 }

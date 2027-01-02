@@ -37,7 +37,7 @@ func (g *gateway) googleSession(a geminiAccount) (googleTokens, error) {
 
 // Serialize refreshes, reusing a concurrent caller's result. The guarded
 // write cannot resurrect a removed account or overwrite a newer refresh.
-func (g *gateway) refreshGoogle(ctx context.Context, a geminiAccount, team int, refresh string) (googleTokens, error) {
+func (g *gateway) refreshGoogle(ctx context.Context, a geminiAccount, team int, tokens googleTokens) (googleTokens, error) {
 	select {
 	case g.geminiRefresh <- struct{}{}:
 		defer func() { <-g.geminiRefresh }()
@@ -51,7 +51,16 @@ func (g *gateway) refreshGoogle(ctx context.Context, a geminiAccount, team int, 
 	if !bytes.Equal(previous, a.sealed) {
 		return g.googleSession(a)
 	}
-	fresh, err := g.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}})
+	// Accounts created before migration 019 adopt the dashboard client on first refresh.
+	client := tokens.Client
+	if client == (GoogleOAuth{}) {
+		var err error
+		client, err = g.defaultClient(ctx)
+		if err != nil {
+			return googleTokens{}, googleDenied
+		}
+	}
+	fresh, err := g.exchange(ctx, client, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens.Refresh}})
 	if err != nil {
 		return googleTokens{}, err
 	}
@@ -76,7 +85,7 @@ func (g *gateway) askGemini(ctx context.Context, a geminiAccount, team int, body
 	refresh := time.Until(tokens.Expiry) < time.Minute
 	for {
 		if refresh {
-			tokens, err = g.refreshGoogle(ctx, a, team, tokens.Refresh)
+			tokens, err = g.refreshGoogle(ctx, a, team, tokens)
 			if err != nil {
 				return nil, err
 			}

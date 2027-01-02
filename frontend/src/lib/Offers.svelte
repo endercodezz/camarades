@@ -4,7 +4,7 @@
   import { confirmAction } from "./Confirmation.svelte";
   import ChatGPT from "./ChatGPT.svelte";
   import Gemini from "./Gemini.svelte";
-  import ProviderFields from "./ProviderFields.svelte";
+  import ProviderKey from "./ProviderKey.svelte";
   import ReplaceKey from "./ReplaceKey.svelte";
 
   let {
@@ -16,43 +16,7 @@
     token: string;
     save: (path?: string, method?: string, body?: object) => Promise<boolean>;
   } = $props();
-  let keyConsent = $state(false),
-    name = $state(""),
-    protocol = $state("openai"),
-    base = $state(""),
-    secret = $state(""),
-    modelIDs = $state(""),
-    replacing = $state<number>();
-
-  function pick(id: string) {
-    const ids = modelIDs.split(/[\s,]+/).filter(Boolean);
-    if (!ids.includes(id)) modelIDs = [...ids, id].join(", ");
-  }
-
-  async function offer(
-    event: SubmitEvent & { currentTarget: HTMLFormElement },
-  ) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const models = String(data.get("models"))
-      .split(/[\s,]+/)
-      .filter(Boolean);
-    if (
-      await save("/me/providers", "POST", {
-        name,
-        base,
-        protocol,
-        secret,
-        models,
-        consent: keyConsent,
-      })
-    ) {
-      form.reset();
-      name = base = secret = modelIDs = "";
-      keyConsent = false;
-    }
-  }
+  let replacing = $state<number>();
   const label = (status: OfferStatus, moved: boolean) =>
     moved
       ? t("Not used: you moved to another team")
@@ -85,27 +49,7 @@
       "After approval, requests from your team to these models use your key and are billed to your provider account. Nobody, including administrators, can see the key. Make sure the provider’s terms allow team use.",
     )}
   </p>
-  <form class="inline offer" onsubmit={offer}>
-    <ProviderFields
-      {token}
-      {pick}
-      resetModels={() => (modelIDs = "")}
-      bind:name
-      bind:consent={keyConsent}
-      bind:protocol
-      bind:base
-      bind:secret
-    />
-    <label>
-      {t("Model IDs, comma-separated")}<input
-        name="models"
-        bind:value={modelIDs}
-        required
-        placeholder="gpt-5, gpt-5-mini"
-      />
-    </label>
-    <button class="primary" disabled={!keyConsent}>{t("Offer key")}</button>
-  </form>
+  <ProviderKey {token} {save} member />
 
   <h3>{t("ChatGPT account")}</h3>
   <p class="notice warning" role="note">

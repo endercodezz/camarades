@@ -20,7 +20,6 @@ import (
 )
 
 type gateway struct {
-	google        GoogleOAuth
 	geminiRefresh chan struct{}
 	codexSlot     chan struct{}
 	runCodex      func(context.Context, []byte, func(codex.Prompt) error) (codex.Result, error)
@@ -51,7 +50,6 @@ func digest(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 
 // Options configure the gateway handler.
 type Options struct {
-	Google GoogleOAuth
 	// Master encrypts provider keys and TOTP secrets.
 	Master string
 	// UI is the panel directory; empty disables the panel.
@@ -81,7 +79,6 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 		panic(err)
 	}
 	g := &gateway{proxy: o.Proxy, db: db, vault: vault, client: client, slots: make(chan struct{}, 64), codexSlot: make(chan struct{}, 1), runCodex: codex.Run, refreshSlot: make(chan struct{}, 1), renewCodex: codex.Renew, release: o.Updates, requireFactor: production}
-	g.google = o.Google
 	g.geminiRefresh = make(chan struct{}, 1)
 	if !production {
 		g.loginLimit = 1000
@@ -126,6 +123,7 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	api.HandleFunc("POST /admin/chatgpt/import", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/refresh", g.chatgpt)
 	api.HandleFunc("POST /admin/chatgpt/{id}/{decision}", g.decide)
+	api.HandleFunc("POST /admin/gemini/client", g.saveGoogleClient)
 	api.HandleFunc("POST /admin/gemini/login", g.startGemini)
 	api.HandleFunc("POST /admin/gemini/{id}/{decision}", g.decide)
 	api.HandleFunc("POST /admin/providers/check", g.checkProvider)

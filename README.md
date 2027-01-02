@@ -2,7 +2,7 @@
 
 Частный шлюз к языковым моделям для небольших команд. Администратор подключает провайдеров и выбирает модели для каждой команды. Участник получает один ключ Camarades для клиентов OpenAI и Anthropic.
 
-В разделе «Google · Gemini» можно вставить ключ AI Studio для Antigravity CLI или [войти через Google для Vertex AI](docs/providers.md#gemini-через-google-oauth). Оба варианта настраиваются в панели.
+В разделе «Google · Gemini» можно [подключить подписку Antigravity](docs/providers.md#подписка-google-antigravity), вставить ключ Gemini из AI Studio или [войти через Google для Vertex AI](docs/providers.md#gemini-через-google-oauth). Всё настраивается в панели.
 
 ## Быстрый старт
 

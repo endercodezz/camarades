@@ -174,6 +174,23 @@ const known: Record<string, { title: Text; hint: Text }> = {
       "Включите провайдера OpenCode этого тарифа в «Провайдерах и моделях».",
     ],
   },
+  "All Antigravity accounts are paused": {
+    title: [
+      "All Antigravity accounts paused",
+      "Все аккаунты Antigravity на паузе",
+    ],
+    hint: [
+      "Every Antigravity account reached its limit for this model. Wait for the reset, use another model or connect one more account.",
+      "Все аккаунты Antigravity исчерпали лимит этой модели. Дождитесь сброса, выберите другую модель или подключите ещё один аккаунт.",
+    ],
+  },
+  "No Antigravity account available": {
+    title: ["No Antigravity account", "Нет доступного аккаунта Antigravity"],
+    hint: [
+      "Connect or approve an Antigravity account for this team.",
+      "Подключите или одобрите аккаунт Antigravity для этой команды.",
+    ],
+  },
   "No Gemini account available": {
     title: ["No Gemini account", "Нет доступного аккаунта Gemini"],
     hint: [
@@ -243,10 +260,10 @@ export function explain(e: Entry): Reason | undefined {
     const k = known[part];
     const provider = /^Provider HTTP (\d+)\s*(.*)$/.exec(part);
     const chatgpt =
-      /^(ChatGPT|Gemini|OpenCode|Provider key) (.+): (limit reached, switched|sign-in failed, skipped|key unavailable, skipped|no connection, switched|request not supported, skipped|HTTP (\d+), skipped)$/.exec(
+      /^(ChatGPT|Gemini|Antigravity|OpenCode|Provider key) (.+): (limit reached, switched|sign-in failed, skipped|key unavailable, skipped|no connection, switched|request not supported, skipped|HTTP (\d+), skipped)$/.exec(
         part,
       );
-    const via = /^via (ChatGPT|Gemini|OpenCode|provider key) (.+)$/.exec(part);
+    const via = /^via (ChatGPT|Gemini|Antigravity|OpenCode|provider key) (.+)$/.exec(part);
     if (k && (!reason || part.endsWith("limit reached"))) {
       reason = { title: pick(k.title), hint: pick(k.hint), notes };
     } else if (provider) {

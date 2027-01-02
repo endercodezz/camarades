@@ -27,6 +27,7 @@ docker compose -f compose.test.yaml up --abort-on-container-exit --exit-code-fro
 | DeepSeek | models, чат и Messages | История reasoning_content у deepseek-chat и deepseek-reasoner |
 | Muse | models, чат, Messages | Родной Messages, top_k, store, очистка истории |
 | Gemini по ключу | models, чат, Messages, embeddings | Подпись вызова инструмента и смена модели |
+| Antigravity | Вход, импорт, models, поток | Согласие, одобрение, инструменты, пауза отдельной модели при 429, оборванный поток |
 | Gemini OAuth | Вход, обновление, отзыв, Vertex | Согласие, одобрение, изоляция команд, повтор после 401, пауза при 429 |
 | ChatGPT и OpenCode | Подключение, лимиты и маршрутизация | Имитации Codex CLI, окна квот и времени сброса, резервные подключения и сессии OpenCode |
 

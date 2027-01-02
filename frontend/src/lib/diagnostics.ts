@@ -61,7 +61,8 @@ function pool(data: Snapshot, provider: Provider) {
     case "codex":
       return data.chatgpt;
     case "gemini":
-      return data.gemini;
+    case "antigravity":
+      return data.gemini.filter((a) => a.kind === provider.protocol);
   }
 }
 

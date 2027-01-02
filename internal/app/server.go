@@ -106,6 +106,8 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	mux.HandleFunc("PATCH /me/providers/{id}", g.replaceOffer)
 	mux.HandleFunc("POST /me/chatgpt/{action}", g.offerChatGPT)
 	mux.HandleFunc("POST /me/gemini/login", g.startGemini)
+	mux.HandleFunc("POST /me/antigravity/login", g.antigravitySignIn)
+	mux.HandleFunc("POST /me/antigravity/import", g.importAntigravity)
 	mux.HandleFunc("DELETE /me/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if kind := r.PathValue("kind"); kind != "providers" && kind != "chatgpt" && kind != "gemini" {
 			fail(w, 404, "Unknown resource")
@@ -125,6 +127,8 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 	api.HandleFunc("POST /admin/chatgpt/{id}/{decision}", g.decide)
 	api.HandleFunc("POST /admin/gemini/client", g.saveGoogleClient)
 	api.HandleFunc("POST /admin/gemini/login", g.startGemini)
+	api.HandleFunc("POST /admin/antigravity/login", g.antigravitySignIn)
+	api.HandleFunc("POST /admin/antigravity/import", g.importAntigravity)
 	api.HandleFunc("POST /admin/gemini/{id}/{decision}", g.decide)
 	api.HandleFunc("POST /admin/providers/check", g.checkProvider)
 	api.HandleFunc("POST /admin/providers/{id}/models", g.providerModels)
@@ -143,6 +147,11 @@ func newHandler(db *postgres.DB, o Options, production bool, client *http.Client
 		}
 		if g.requireFactor && !factor {
 			fail(w, 403, "Two-factor authentication required")
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/admin/antigravity/") {
+			// The handlers set their own limits: a first sign-in takes longer.
+			api.ServeHTTP(w, r)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/admin/chatgpt/") {

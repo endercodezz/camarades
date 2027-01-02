@@ -51,7 +51,7 @@ func catalogOf(protocol, base string) string {
 	switch protocol {
 	case "codex":
 		return "openai"
-	case "gemini":
+	case "gemini", "antigravity":
 		return "google"
 	case "anthropic":
 		return "anthropic"
@@ -68,11 +68,18 @@ func catalogOf(protocol, base string) string {
 // ChatGPT subscriptions serve a smaller window than the API does.
 const codexContext, codexInput = 400000, 272000
 
+// Antigravity names a model together with its reasoning level.
+var effortSuffix = regexp.MustCompile(`-(low|medium|high|thinking)$`)
+
 // describe finds what is known about a provider's model.
 func describe(protocol, base, id string) (modelSpec, bool) {
 	short := id[strings.LastIndex(id, "/")+1:]
+	plain := short
+	if protocol == "antigravity" {
+		plain = effortSuffix.ReplaceAllString(short, "")
+	}
 	for _, section := range []string{catalogOf(protocol, base), "anthropic", "openai", "google", "deepseek", "mistral", "meta", "openrouter"} {
-		for _, name := range []string{id, short} {
+		for _, name := range []string{id, short, plain} {
 			if m, ok := catalog[section][name]; ok {
 				if protocol == "codex" && m.context > codexContext {
 					m.context, m.input = codexContext, codexInput
@@ -89,7 +96,7 @@ var otherModel = regexp.MustCompile(`(?i)embed|whisper|tts|image|audio|realtime|
 // seesImages reports image support. Every model of these services that the
 // catalog does not know yet reads images; for others the client decides.
 func seesImages(protocol string, m modelSpec, known bool) bool {
-	return known && m.image || !known && (protocol == "anthropic" || protocol == "codex" || protocol == "gemini")
+	return known && m.image || !known && (protocol == "anthropic" || protocol == "codex" || protocol == "gemini" || protocol == "antigravity")
 }
 
 // fitEffort removes a reasoning level the model does not have. Clients pick

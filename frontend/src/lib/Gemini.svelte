@@ -1,5 +1,6 @@
 <script lang="ts">
   import ProviderKey from "./ProviderKey.svelte";
+  import Antigravity from "./Antigravity.svelte";
   import ConnectionStatus from "./ConnectionStatus.svelte";
   import { connectionStatus } from "./diagnostics";
   import { onDestroy } from "svelte";
@@ -44,7 +45,13 @@
       busy = false;
     }
   }
-  let useKey = $state(true);
+  let mode = $state<"subscription" | "key" | "vertex">("subscription");
+  function choose(next: typeof mode) {
+    mode = next;
+    resetClient();
+    consent = false;
+    error = "";
+  }
   let name = $state(""),
     project = $state(""),
     consent = $state(false),
@@ -100,26 +107,32 @@
   <div class="actions">
     <button
       type="button"
-      aria-pressed={useKey}
+      aria-pressed={mode === "subscription"}
       disabled={busy || !!link}
-      onclick={() => {
-        useKey = true;
-        resetClient();
-        consent = false;
-        error = "";
-      }}
+      onclick={() => choose("subscription")}
     >
-      {t("Antigravity CLI key")}
+      {t("Antigravity subscription")}
     </button>
     <button
       type="button"
-      aria-pressed={!useKey}
-      onclick={() => (useKey = false)}
+      aria-pressed={mode === "key"}
+      disabled={busy || !!link}
+      onclick={() => choose("key")}
     >
-      {t("Google account")}
+      {t("Gemini (API key)")}
+    </button>
+    <button
+      type="button"
+      aria-pressed={mode === "vertex"}
+      disabled={busy || !!link}
+      onclick={() => choose("vertex")}
+    >
+      Vertex AI
     </button>
   </div>
-  {#if useKey}
+  {#if mode === "subscription"}
+    <Antigravity {token} {save} member={!accounts} />
+  {:else if mode === "key"}
     <p>
       {t(
         "Paste the Gemini API key from Google AI Studio that you use with Antigravity CLI. Requests use the key’s quota.",
@@ -274,7 +287,7 @@
     {#if error}<p role="alert">{message(error)}</p>{/if}
   {/if}
   {#if accounts?.length}
-    <h3>Gemini · Google OAuth</h3>
+    <h3>{t("Google accounts")}</h3>
     <div class="scroll">
       <table>
         <thead>
@@ -297,7 +310,10 @@
                       )}
                     </small>{/if}{/if}
               </td>
-              <td><code>{account.project}</code></td>
+              <td>
+                {account.kind === "antigravity" ? "Antigravity" : "Vertex AI"}<br />
+                <code>{account.project}</code>
+              </td>
               <td>
                 <ConnectionStatus result={connectionStatus(account)} />
               </td>

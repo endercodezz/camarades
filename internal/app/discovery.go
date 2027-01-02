@@ -81,6 +81,8 @@ func (g *gateway) providerModels(w http.ResponseWriter, r *http.Request) {
 	switch protocol {
 	case "codex":
 		ids, ok = g.codexModels(w, r, base)
+	case "antigravity":
+		ids, ok = g.antigravityModels(w, r)
 	case "gemini":
 		// Vertex AI has no list for its OpenAI-compatible endpoint.
 		for name := range catalog["google"] {

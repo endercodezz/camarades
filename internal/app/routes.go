@@ -100,6 +100,9 @@ func planRoutes(listed []keyRoute, path string, key int) (routePlan, bool) {
 		case "gemini":
 			plan.needsBuffer = path == "/messages"
 			return plan, path == "/chat/completions" || path == "/messages"
+		case "antigravity":
+			plan.needsBuffer = true
+			return plan, path == "/chat/completions" || path == "/messages"
 		case "opencode":
 			_, ok := openCodePaths[path]
 			return plan, ok

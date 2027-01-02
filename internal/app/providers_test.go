@@ -81,7 +81,7 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 	f := providerFixture{T: t, db: db, admin: admin}
 	var upstream providerTransport
 	client := &http.Client{Transport: providerTransport(func(r *http.Request) *http.Response {
-		if r.URL.Scheme != "https" || r.URL.RawQuery != "" || r.Header.Get("Cookie") != "" {
+		if r.URL.Scheme != "https" || (r.URL.RawQuery != "" && r.URL.String() != antigravityBase+"/v1internal:streamGenerateContent?alt=sse") || r.Header.Get("Cookie") != "" {
 			t.Fatal("unsafe provider request")
 		}
 		return upstream(r)
@@ -237,5 +237,6 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 	f.request("POST", "/v1/fim/completions", f.key, "{}", 404)
 	f.request("POST", "/me/providers/check", f.member, `{"base":"https://api.mistral.ai/v1","secret":"fixture-key"}`, 400)
 	f.testGemini(&upstream)
+	f.testAntigravity(&upstream)
 	t.Run("HTTPS contracts", func(t *testing.T) { testProviderContracts(t, f) })
 }

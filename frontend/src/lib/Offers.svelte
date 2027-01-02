@@ -106,7 +106,9 @@
           {#each info.offers.gemini as g (g.id)}
             <tr>
               <td>{g.name}</td>
-              <td>Gemini · {g.project}</td>
+              <td>
+                {g.kind === "antigravity" ? "Antigravity" : "Gemini"} · {g.project}
+              </td>
               <td>{label(g.status, g.moved)}</td>
               <td>
                 <button onclick={() => withdraw("gemini", g.id, g.name)}>

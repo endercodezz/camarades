@@ -2,10 +2,12 @@ package app
 
 import (
 	"camarades/internal/adapter/postgres"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -88,6 +90,18 @@ func testKeyFailover(t *testing.T, db *postgres.DB, call func(method, path, toke
 		g.forward(w, r)
 		return w
 	}
+	usage := func() [3]int {
+		t.Helper()
+		var used [3]int
+		err := db.QueryRow(t.Context(), `SELECT k.used,t.used,m.used FROM api_keys k
+ JOIN team t ON t.id=k.team_id JOIN models m ON m.team_id=t.id
+ WHERE k.account=$1 AND m.id=$2`, account.ID, model.ID).Scan(&used[0], &used[1], &used[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return used
+	}
+	before := usage()
 	// Key a is out of quota: the same model answers through key b.
 	if w := post("multi"); w.Code != 200 || !strings.Contains(w.Body.String(), `"model":"b-model"`) {
 		t.Fatalf("switch %d: %s", w.Code, w.Body.String())
@@ -119,9 +133,8 @@ func testKeyFailover(t *testing.T, db *postgres.DB, call func(method, path, toke
 	if w.Code != 429 || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), "All provider keys are paused") {
 		t.Fatalf("all paused %d: %s", w.Code, w.Body.String())
 	}
-	var used int
-	if err := db.QueryRow(t.Context(), "SELECT used FROM models WHERE name='multi'").Scan(&used); err != nil || used != 3 {
-		t.Fatal("quota charged once per accepted request: ", used, err)
+	if got := usage(); got != [3]int{before[0] + 3, before[1] + 3, before[2] + 3} {
+		t.Fatalf("expected three charges per counter (key, team, model): %v -> %v", before, got)
 	}
 	var detail string
 	if err := db.QueryRow(t.Context(), "SELECT detail FROM requests WHERE model='multi' ORDER BY id LIMIT 1").Scan(&detail); err != nil ||
@@ -145,6 +158,53 @@ func testKeyFailover(t *testing.T, db *postgres.DB, call func(method, path, toke
 	call("DELETE", fmt.Sprintf("/admin/models/%d", soloModel.ID), admin, "", 204)
 	for _, id := range []int{a, b, solo} {
 		call("DELETE", fmt.Sprintf("/admin/providers/%d", id), admin, "", 204)
+	}
+}
+
+type readFunc func([]byte) (int, error)
+
+func (f readFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestKeyStreamStopsAfterFirstEvent(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want int
+	}{{"disconnect", 499}, {"truncated", 502}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+			w := httptest.NewRecorder()
+			const event = "data: {}\n\n"
+			calls := 0
+			g := keyGateway(nil, &http.Client{Transport: providerTransport(func(req *http.Request) *http.Response {
+				calls++
+				resp := upstreamReply(200, event)
+				resp.Body = io.NopCloser(io.MultiReader(strings.NewReader(event), readFunc(func([]byte) (int, error) {
+					if !w.Flushed || w.Body.String() != event {
+						t.Fatal("first event was not flushed before the next read")
+					}
+					if tc.want == 499 {
+						cancel()
+						if req.Context().Err() != context.Canceled {
+							t.Fatal("provider request lost cancellation")
+						}
+					}
+					return 0, io.ErrUnexpectedEOF
+				})))
+				return resp
+			})})
+			k := keyRoute{protocol: "openai", base: "https://example.com"}
+			k.sealed = g.vault.Seal(nil, nil, []byte("test"), providerContext(k.protocol, k.base))
+			got := g.relayKeys(&logWriter{ResponseWriter: w}, r, []keyRoute{k, k}, attempt{target: "/chat/completions"},
+				func(keyRoute) (attempt, error) {
+					t.Fatal("retried a started response")
+					return attempt{}, nil
+				}, "m", true)
+			if got != tc.want || calls != 1 || w.Code != 200 || w.Body.String() != event {
+				t.Fatalf("status %d, attempts %d, client %d %q", got, calls, w.Code, w.Body.String())
+			}
+		})
 	}
 }
 
@@ -199,6 +259,42 @@ func TestKeyRoutes(t *testing.T) {
 		}
 		if fmt.Sprint(ids) != fmt.Sprint(tc.ids) || wait != tc.wait {
 			t.Errorf("%s: routes %v wait %d, want %v wait %d", tc.path, ids, wait, tc.ids, tc.wait)
+		}
+	}
+}
+
+func TestPlanRoutes(t *testing.T) {
+	listed := []keyRoute{
+		{id: 1, protocol: "openai", live: true, paused: true, wait: 17, balance: true},
+		{id: 2, protocol: "openai", live: true, balance: true},
+		{id: 3, protocol: "anthropic", live: true, balance: true},
+	}
+	plan, ok := planRoutes(listed, "/chat/completions", 1)
+	if !ok || !plan.needsBuffer || !plan.backups || len(plan.routes) != 2 || plan.routes[0].id != 3 || plan.routes[1].id != 2 {
+		t.Fatal("balance must rotate only the active keys")
+	}
+	plan, ok = planRoutes(listed, "/responses", 1)
+	if !ok || plan.needsBuffer || !plan.backups || len(plan.routes) != 1 || plan.routes[0].id != 2 {
+		t.Fatal("paused backup must still count for cooldown handling")
+	}
+	plan, ok = planRoutes(listed[:1], "/responses", 1)
+	if !ok || len(plan.routes) != 0 || plan.wait != 17 {
+		t.Fatal("paused endpoint must retain its retry interval")
+	}
+	for _, tc := range []struct {
+		protocol, path    string
+		supported, buffer bool
+	}{
+		{"codex", "/responses", true, true},
+		{"codex", "/embeddings", false, false},
+		{"gemini", "/messages", true, true},
+		{"gemini", "/chat/completions", true, false},
+		{"gemini", "/responses", false, false},
+		{"opencode", "/chat/completions", true, false},
+	} {
+		plan, ok := planRoutes([]keyRoute{{protocol: tc.protocol, live: true}}, tc.path, 1)
+		if ok != tc.supported || ok && plan.needsBuffer != tc.buffer {
+			t.Errorf("%s %s: supported=%t buffer=%t", tc.protocol, tc.path, ok, plan.needsBuffer)
 		}
 	}
 }

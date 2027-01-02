@@ -51,11 +51,17 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: go vet ./...
       - run: go build ./...
-      - name: Run all tests with race detection
+      - name: Run tests with race detection and require HTTPS provider contracts
         env:
           POSTGRES_HOST: 127.0.0.1
           CAMARADES_TEST_PASSWORD: disposable-test-only
-        run: go test -count=1 -race -v ./...
+        shell: bash
+        run: |
+          go test -count=1 -race -v ./... | awk '
+            { print }
+            /--- PASS: TestGateway\/provider_presets_and_Google_OAuth\/HTTPS_contracts / { passed=1 }
+            END { if (!passed) { print "::error::HTTPS provider contracts did not pass"; exit 1 } }
+          '
 
   frontend:
     name: Svelte / TypeScript

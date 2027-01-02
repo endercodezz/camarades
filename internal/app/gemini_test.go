@@ -38,6 +38,7 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 	var attempts []string
 	refreshes := 0
 	limited := false
+	revoked := false
 	*upstream = func(r *http.Request) *http.Response {
 		if r.URL.String() == "https://oauth2.googleapis.com/token" {
 			if err := r.ParseForm(); err != nil || r.Form.Get("client_secret") != "test-secret" || r.Form.Get("client_id") != "test-client" {
@@ -47,6 +48,9 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 				refreshes++
 				if r.Form.Get("refresh_token") != "refresh-shared" {
 					f.Fatal("missing refresh token")
+				}
+				if revoked {
+					return upstreamReply(400, `{"error":"invalid_grant"}`)
 				}
 				return upstreamReply(200, `{"access_token":"fresh","expires_in":3600}`)
 			}
@@ -74,7 +78,7 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 			resp.Header.Set("Retry-After", "180")
 			return resp
 		}
-		if token == "access-shared" {
+		if token == "access-shared" || revoked {
 			return upstreamReply(401, "private")
 		}
 		if token != "fresh" {
@@ -180,12 +184,23 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 	for _, stream := range []string{"false", "true"} {
 		w = f.request("POST", "/v1/messages", f.key, `{"model":"oauth","max_tokens":9,"stream":`+stream+`,"messages":[{"role":"user","content":"hello"}]}`, 200)
 		if s := w.Body.String(); !strings.Contains(s, `"text":"hi"`) || stream == "true" && !strings.Contains(s, "event: message_stop\n") {
-			f.Fatal("wrong Messages answer: ", s)
+			f.Fatal("wrong Messages answer")
 		}
 	}
 	limited = true
 	if f.request("POST", chat, f.key, body, 429).Header().Get("Retry-After") == "" {
 		f.Fatal("no pause interval")
+	}
+	// Simulate cooldown expiry followed by revocation at the OAuth server.
+	if _, err := f.db.Exec(f.Context(), "UPDATE gemini_accounts SET blocked_until=NULL WHERE id=$1", shared); err != nil {
+		f.Fatal(err)
+	}
+	limited, revoked = false, true
+	beforeRevoke := len(attempts)
+	f.request("POST", chat, f.key, body, 429)
+	f.request("POST", chat, f.key, body, 429)
+	if len(attempts) != beforeRevoke+1 || refreshes != 2 {
+		f.Fatal("revoked account retried or refresh skipped")
 	}
 	f.request("DELETE", "/me/gemini/"+strconv.Itoa(first), f.member, "", 404)
 	f.request("DELETE", "/me/gemini/"+strconv.Itoa(shared), f.member, "", 204)

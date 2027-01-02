@@ -131,14 +131,14 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 				b, _ := io.ReadAll(r.Body)
 				if tc.name != "Muse" || r.Header.Get("Anthropic-Version") == "" || strings.Contains(string(b), "metadata") || strings.Contains(string(b), "top_k") ||
 					strings.Contains(string(b), `"role":"system"`) || !strings.Contains(string(b), `"model":"muse-spark-1.3"`) {
-					t.Fatal("wrong native Messages request: ", string(b))
+					t.Fatal("wrong native Messages request")
 				}
 				return upstreamReply(200, `{"type":"message","content":[{"type":"text","text":"answer"}]}`)
 			case tc.base + "/chat/completions":
 				b, _ := io.ReadAll(r.Body)
 				if claude {
 					if tc.name == "Muse" || strings.Contains(string(b), "metadata") || !strings.Contains(string(b), `{"content":"rules","role":"system"}`) {
-						t.Fatal("wrong translated request: ", string(b))
+						t.Fatal("wrong translated request")
 					}
 					if strings.Contains(string(b), `"stream":true`) {
 						if strings.Contains(string(b), "stream_options") == (tc.name == "Mistral") {
@@ -219,7 +219,7 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 				want = `"name":"weather"`
 			}
 			if s := w.Body.String(); !strings.Contains(s, want) || sse && tc.name != "Muse" && (!w.Flushed || !strings.Contains(s, "event: message_stop\n")) {
-				t.Fatalf("%s: wrong Messages answer: %s", tc.name, s)
+				t.Fatalf("%s: wrong Messages answer", tc.name)
 			}
 		}
 		if tc.name != "Muse" {
@@ -237,4 +237,5 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 	f.request("POST", "/v1/fim/completions", f.key, "{}", 404)
 	f.request("POST", "/me/providers/check", f.member, `{"base":"https://api.mistral.ai/v1","secret":"fixture-key"}`, 400)
 	f.testGemini(&upstream)
+	t.Run("HTTPS contracts", func(t *testing.T) { testProviderContracts(t, f) })
 }

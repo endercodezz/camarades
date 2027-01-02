@@ -29,8 +29,9 @@ fail() {
 sql() { (cd "$dir" && docker compose exec -T db psql -qAt -U postgres -d camarades -v ON_ERROR_STOP=1 "$@"); }
 
 wait_up() {
+	proxy=$(cd "$dir" && docker compose port proxy 443)
 	for _ in $(seq 60); do
-		[ "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/healthz || true)" = 204 ] && return
+		[ "$(curl -sk --connect-to "localhost:443:$proxy" -o /dev/null -w '%{http_code}' https://localhost/healthz || true)" = 204 ] && return
 		sleep 2
 	done
 	fail "gateway did not become healthy"
@@ -44,7 +45,7 @@ check() {
 	test "$(sql -c "SELECT count(*) FROM accounts WHERE role='admin'")" = 1 || fail "$1: administrator changed"
 	test "$(sql -c "SELECT daily FROM api_keys WHERE name='upgrade-key'")" = 77 || fail "$1: API key lost"
 	test "$(sql -c "SELECT upstream||'/'||daily FROM models WHERE name='upgrade-gpt'")" = gpt-5/300 || fail "$1: model lost"
-	curl -sk -H "Authorization: Bearer $key" https://localhost/v1/models | grep -q '"id":"upgrade-gpt"' ||
+	curl -sk --connect-to "localhost:443:$proxy" -H "Authorization: Bearer $key" https://localhost/v1/models | grep -q '"id":"upgrade-gpt"' ||
 		fail "$1: API key no longer lists its model"
 }
 
@@ -55,6 +56,7 @@ say() { printf '\n== %s\n' "$*"; }
 [ ! -e "$dir" ] || fail "$dir already exists"
 
 say "Install release $version"
+install -D -m 644 "$(dirname "$0")/test-proxy.yaml" "$dir/compose.override.yaml"
 CAMARADES_BUNDLE="$release/camarades-deploy.tar.gz" CAMARADES_VERSION="$version" sh "$release/install.sh" localhost >/dev/null
 wait_up
 sql <<SQL

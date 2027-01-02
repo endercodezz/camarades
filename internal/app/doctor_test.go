@@ -45,6 +45,12 @@ INSERT INTO api_keys(id,name,digest,daily,account,team_id) VALUES(90,'key','',1,
 		{"UPDATE providers SET enabled=false", "API provider"},
 		{"UPDATE models SET enabled=false", "Publish"},
 		{"UPDATE api_keys SET enabled=false", "personal"},
+		{"UPDATE api_keys SET restricted=true", "access"},
+		{"UPDATE api_keys SET restricted=true; INSERT INTO key_models(key,model) VALUES(90,90)", ""},
+		{`UPDATE api_keys SET restricted=true;
+		  INSERT INTO key_models(key,model) VALUES(90,90);
+		  UPDATE models SET used=daily WHERE id=90;
+		  INSERT INTO models(id,name,team_id,provider) VALUES(91,'other',1,90)`, "quotas"},
 		{"UPDATE api_keys SET used=daily", "quotas"},
 		{"UPDATE models SET used=daily", "quotas"},
 		{"UPDATE team SET used=daily", "quotas"},

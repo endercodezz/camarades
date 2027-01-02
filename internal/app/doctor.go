@@ -13,15 +13,16 @@ func Doctor(ctx context.Context, db interface {
 	var admin, unguarded, provider, model, key, paired, available bool
 	err := db.QueryRow(ctx, `
 WITH routes AS (
- SELECT m.team_id, bool_or(m.daily IS NULL OR m.day<>current_date OR m.used<m.daily) AS available
- FROM models m WHERE m.enabled AND EXISTS(SELECT FROM live_routes l WHERE l.model=m.id) GROUP BY m.team_id
+ SELECT m.id, m.team_id, (m.daily IS NULL OR m.day<>current_date OR m.used<m.daily) AS available
+ FROM models m WHERE m.enabled AND EXISTS(SELECT FROM live_routes l WHERE l.model=m.id)
 ), members AS (
- SELECT k.team_id, bool_or(k.daily IS NULL OR k.day<>current_date OR k.used<k.daily) AS available
+ SELECT k AS api_key, k.team_id, (k.daily IS NULL OR k.day<>current_date OR k.used<k.daily) AS available
  FROM api_keys k JOIN accounts a ON a.id=k.account AND a.team_id=k.team_id
- WHERE k.enabled AND a.enabled GROUP BY k.team_id
+ WHERE k.enabled AND a.enabled
 ), matches AS (
  SELECT r.available AND k.available AND (t.daily IS NULL OR t.day<>current_date OR t.used<t.daily) AS available
  FROM routes r JOIN members k USING(team_id) JOIN team t ON t.id=r.team_id
+ WHERE key_allows(k.api_key,r.id)
 )
 SELECT EXISTS(SELECT FROM accounts WHERE enabled AND role='admin'),
        EXISTS(SELECT FROM accounts WHERE enabled AND role='admin' AND totp_secret IS NULL),
@@ -49,7 +50,7 @@ SELECT EXISTS(SELECT FROM accounts WHERE enabled AND role='admin'),
 		steps = append(steps, "Issue or enable a personal API key for an active account.")
 	}
 	if model && key && !paired {
-		steps = append(steps, "Publish a model in the same team as the key owner.")
+		steps = append(steps, "Grant a personal key access to an enabled model in the same team.")
 	}
 	if paired && !available {
 		steps = append(steps, "Check daily team, model and key quotas or wait until 00:00 UTC.")

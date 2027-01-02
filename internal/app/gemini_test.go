@@ -41,7 +41,14 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 	revoked := false
 	*upstream = func(r *http.Request) *http.Response {
 		if r.URL.String() == "https://oauth2.googleapis.com/token" {
-			if err := r.ParseForm(); err != nil || r.Form.Get("client_secret") != "test-secret" || r.Form.Get("client_id") != "test-client" {
+			if err := r.ParseForm(); err != nil {
+				f.Fatal(err)
+			}
+			expected := "test-secret"
+			if r.Form.Get("code") == "shared" || r.Form.Get("grant_type") == "refresh_token" {
+				expected = "member-secret"
+			}
+			if r.Form.Get("client_secret") != expected || r.Form.Get("client_id") != "test-client" {
 				f.Fatal("wrong OAuth client")
 			}
 			if r.Form.Get("grant_type") == "refresh_token" {
@@ -93,9 +100,12 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 		f.Helper()
 		input := fmt.Sprintf(`{"name":%q,"project":%q,"consent":true}`, name, project)
 		f.request("POST", path, token, strings.Replace(input, "true", "false", 1), 400)
+		if name == "shared" {
+			input = strings.TrimSuffix(input, "}") + `,"client":{"clientID":"test-client","clientSecret":"member-secret","redirectURI":"https://gateway.test/auth/gemini/callback"}}`
+		}
 		w := f.request("POST", path, token, input, 200)
 		var link struct{ URL string }
-		if json.Unmarshal(w.Body.Bytes(), &link) != nil || strings.Contains(link.URL, "test-secret") {
+		if json.Unmarshal(w.Body.Bytes(), &link) != nil || strings.Contains(link.URL, "secret") {
 			f.Fatal("unsafe authorization link")
 		}
 		u, err := url.Parse(link.URL)
@@ -120,7 +130,7 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 		f.request("GET", callback, "", "", 400, cookies...)
 		var id int
 		var sealed []byte
-		if err := f.db.QueryRow(f.Context(), "SELECT id,sealed FROM gemini_accounts WHERE name=$1 AND consented IS NOT NULL", name).Scan(&id, &sealed); err != nil || strings.Contains(string(sealed), "access-") || strings.Contains(string(sealed), "refresh-") {
+		if err := f.db.QueryRow(f.Context(), "SELECT id,sealed FROM gemini_accounts WHERE name=$1 AND consented IS NOT NULL", name).Scan(&id, &sealed); err != nil || strings.Contains(string(sealed), "access-") || strings.Contains(string(sealed), "refresh-") || strings.Contains(string(sealed), "secret") {
 			f.Fatal("credentials not encrypted", err)
 		}
 		return id
@@ -128,8 +138,16 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 	f.request("POST", "/admin/gemini/login", f.member, "{}", 401)
 	f.request("POST", "/me/gemini/login", f.admin, "{}", 401)
 	f.request("POST", "/admin/gemini/login", f.admin, `{"name":"bad","project":"../other","consent":true}`, 400)
+	const config = "/admin/gemini/client"
+	const settings = `{"client":{"clientID":"test-client","clientSecret":"test-secret","redirectURI":"https://gateway.test/auth/gemini/callback"},"consent":true}`
+	f.request("POST", "/me/gemini/login", f.member, `{"name":"member","project":"team-project","consent":true}`, 503)
+	f.request("POST", config, f.member, settings, 401)
+	f.request("POST", config, f.admin, strings.Replace(settings, "true", "false", 1), 400)
+	f.request("POST", config, f.admin, strings.Replace(settings, "https:", "http:", 1), 400)
+	f.request("POST", config, f.admin, settings, 204)
 	first := login("/admin/gemini/login", f.admin, "admin", "admin-project")
 	shared := login("/me/gemini/login", f.member, "shared", "team-project")
+	f.request("POST", config, f.admin, strings.Replace(settings, "test-secret", "rotated", 1), 204)
 	var provider int
 	if err := f.db.QueryRow(f.Context(), "SELECT id FROM providers WHERE protocol='gemini'").Scan(&provider); err != nil {
 		f.Fatal(err)
@@ -227,7 +245,7 @@ func TestGeminiCancellation(t *testing.T) {
 		return upstreamReply(200, "")
 	})}}
 	a := geminiAccount{name: "account", project: "test-project"}
-	a.sealed = g.sealGoogle(googleTokens{"token", "refresh", time.Now().Add(time.Hour)}, a.name, a.project)
+	a.sealed = g.sealGoogle(googleTokens{"token", "refresh", time.Now().Add(time.Hour), GoogleOAuth{}}, a.name, a.project)
 	resp, err := g.askGemini(ctx, a, 1, nil)
 	if resp != nil {
 		resp.Body.Close()

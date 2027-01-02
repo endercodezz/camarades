@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ProviderKey from "./ProviderKey.svelte";
   import ConnectionStatus from "./ConnectionStatus.svelte";
   import { connectionStatus } from "./diagnostics";
   import { onDestroy } from "svelte";
@@ -16,6 +17,34 @@
     save: (path?: string, method?: string, body?: object) => Promise<boolean>;
   } = $props();
 
+  const redirectURI = window.location.origin + "/auth/gemini/callback";
+  let custom = $state(false),
+    clientID = $state(""),
+    clientSecret = $state(""),
+    clientConsent = $state(false);
+  function resetClient() {
+    custom = clientConsent = false;
+    clientID = clientSecret = "";
+  }
+  async function saveClient(event: SubmitEvent) {
+    event.preventDefault();
+    if (!accounts || busy || !clientConsent) return;
+    busy = true;
+    try {
+      if (
+        await save("gemini/client", "POST", {
+          client: { clientID, clientSecret, redirectURI },
+          consent: clientConsent,
+        })
+      ) {
+        resetClient();
+        error = "";
+      }
+    } finally {
+      busy = false;
+    }
+  }
+  let useKey = $state(true);
   let name = $state(""),
     project = $state(""),
     consent = $state(false),
@@ -45,10 +74,19 @@
         token,
         accounts ? "gemini/login" : "/me/gemini/login",
         "POST",
-        { name, project, consent },
+        {
+          name,
+          project,
+          consent,
+          client:
+            !accounts && custom
+              ? { clientID, clientSecret, redirectURI }
+              : undefined,
+        },
         controller.signal,
       );
       link = result.url;
+      resetClient();
     } catch (e) {
       error = e instanceof Error ? e.message : "Connection failed";
     } finally {
@@ -58,84 +96,185 @@
 </script>
 
 <section>
-  <h2>Gemini · Google OAuth</h2>
-  <p>
-    {t(
-      "Requests use Vertex AI and may incur charges on this Google Cloud project. A Gemini subscription alone is insufficient.",
-    )}
-    {t(
-      "Google grants broad cloud-platform access. Use an account with minimal project permissions.",
-    )}
-  </p>
-  <p>
-    {accounts
-      ? t(
-          "Publish a gemini-… model on Gemini OAuth. Administrator accounts serve all teams. The next eligible account is tried on a rate limit.",
-        )
-      : t(
-          "After approval your account serves your team. When it reaches its limit, requests move to the next account.",
-        )}
-  </p>
-  <form class="inline" onsubmit={connect}>
-    <label>
-      {t("Account label")}
-      <input
-        required
-        maxlength="120"
-        bind:value={name}
-        disabled={busy || !!link}
-        placeholder="Gemini"
-      />
-    </label>
-    <label>
-      {t("Google Cloud project ID")}
-      <input
-        required
-        maxlength="30"
-        bind:value={project}
-        disabled={busy || !!link}
-        placeholder="my-project-123"
-        autocapitalize="off"
-        spellcheck="false"
-      />
-    </label>
-    <label class="consent">
-      <input
-        type="checkbox"
-        required
-        bind:checked={consent}
-        disabled={busy || !!link}
-      />
+  <h2>Google · Gemini</h2>
+  <div class="actions">
+    <button
+      type="button"
+      aria-pressed={useKey}
+      disabled={busy || !!link}
+      onclick={() => {
+        useKey = true;
+        resetClient();
+        consent = false;
+        error = "";
+      }}
+    >
+      {t("Antigravity CLI key")}
+    </button>
+    <button
+      type="button"
+      aria-pressed={!useKey}
+      onclick={() => (useKey = false)}
+    >
+      {t("Google account")}
+    </button>
+  </div>
+  {#if useKey}
+    <p>
       {t(
-        "I accept the risk of a Google account ban and agree to share access at my expense.",
+        "Paste the Gemini API key from Google AI Studio that you use with Antigravity CLI. Requests use the key’s quota.",
       )}
-    </label>
-    {#if link}
-      <a href={link} target="_blank" rel="noopener noreferrer">
-        {t("Continue to Google")}
-      </a>
-      <button
-        type="button"
-        onclick={() => {
-          link = "";
-          consent = false;
-        }}
-      >
-        {t("Start over")}
-      </button>
-    {:else}
-      <button class="primary" disabled={!consent || busy}>
-        {t("Sign in with Google")}
-      </button>
+    </p>
+    <ProviderKey {token} {save} google member={!accounts} />
+  {:else}
+    <p>
+      {t(
+        "Requests use Vertex AI and may incur charges on this Google Cloud project. A Gemini subscription alone is insufficient.",
+      )}
+      {t(
+        "Google grants broad cloud-platform access. Use an account with minimal project permissions.",
+      )}
+    </p>
+    <p>
+      {accounts
+        ? t(
+            "Publish a gemini-… model on Gemini OAuth. Administrator accounts serve all teams. The next eligible account is tried on a rate limit.",
+          )
+        : t(
+            "After approval your account serves your team. When it reaches its limit, requests move to the next account.",
+          )}
+    </p>
+    {#snippet clientFields()}
+      <p>
+        {t("Register this redirect URI in Google Cloud")}
+        <code>{redirectURI}</code>
+      </p>
+      <label>
+        Client ID<input
+          required
+          maxlength="512"
+          autocomplete="off"
+          bind:value={clientID}
+          oninput={() => {
+            clientConsent = consent = false;
+          }}
+          disabled={busy}
+        />
+      </label>
+      <label>
+        Client secret<input
+          required
+          type="password"
+          maxlength="1024"
+          autocomplete="off"
+          bind:value={clientSecret}
+          oninput={() => {
+            clientConsent = consent = false;
+          }}
+          disabled={busy}
+        />
+      </label>
+    {/snippet}
+    {#if accounts}
+      <details>
+        <summary>{t("Configure shared Google OAuth client")}</summary>
+        <form class="inline" onsubmit={saveClient}>
+          {@render clientFields()}
+          <label class="consent">
+            <input
+              type="checkbox"
+              required
+              bind:checked={clientConsent}
+              disabled={busy}
+            />
+            {t(
+              "I accept the risk of a Google ban and authorize this OAuth client for all teams.",
+            )}
+          </label>
+          <button disabled={!clientConsent || busy || !!link}>
+            {t("Save OAuth client")}
+          </button>
+        </form>
+      </details>
     {/if}
-  </form>
-  {#if link}<p role="status">
-      {t(
-        "Complete sign-in within 10 minutes in this browser. Keep this tab open.",
-      )}
-    </p>{/if}
-  {#if error}<p role="alert">{message(error)}</p>{/if}
+    <form class="inline" onsubmit={connect}>
+      {#if !accounts && !link}
+        <label class="consent">
+          <input
+            type="checkbox"
+            bind:checked={custom}
+            disabled={busy}
+            onchange={() => {
+              consent = false;
+              clientID = clientSecret = "";
+              error = "";
+            }}
+          />
+          {t("Use my own OAuth client for this account")}
+        </label>
+        {#if custom}{@render clientFields()}{/if}
+      {/if}
+      <label>
+        {t("Account label")}
+        <input
+          required
+          maxlength="120"
+          bind:value={name}
+          disabled={busy || !!link}
+          placeholder="Gemini"
+        />
+      </label>
+      <label>
+        {t("Google Cloud project ID")}
+        <input
+          required
+          maxlength="30"
+          bind:value={project}
+          disabled={busy || !!link}
+          placeholder="my-project-123"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+      </label>
+      <label class="consent">
+        <input
+          type="checkbox"
+          required
+          bind:checked={consent}
+          disabled={busy || !!link}
+        />
+        {t(
+          "I accept the risk of a Google account ban and agree to share access at my expense.",
+        )}
+      </label>
+      {#if link}
+        <a href={link} target="_blank" rel="noopener noreferrer">
+          {t("Continue to Google")}
+        </a>
+        <button
+          type="button"
+          onclick={() => {
+            link = "";
+            consent = false;
+          }}
+        >
+          {t("Start over")}
+        </button>
+      {:else}
+        <button class="primary" disabled={!consent || busy}>
+          {t("Sign in with Google")}
+        </button>
+      {/if}
+    </form>
+    {#if link}<p role="status">
+        {t(
+          "Complete sign-in within 10 minutes in this browser. Keep this tab open.",
+        )}
+      </p>{/if}
+    {#if error}<p role="alert">{message(error)}</p>{/if}
+  {/if}
   {#if accounts?.length}
+    <h3>Gemini · Google OAuth</h3>
     <div class="scroll">
       <table>
         <thead>
@@ -153,8 +292,10 @@
                     {t("Offered by")}
                     {account.owner}
                   </small>{#if account.moved}<br /><small class="detail">
-                    {t("The owner moved to another team, so this account no longer serves the old one.")}
-                  </small>{/if}{/if}
+                      {t(
+                        "The owner moved to another team, so this account no longer serves the old one.",
+                      )}
+                    </small>{/if}{/if}
               </td>
               <td><code>{account.project}</code></td>
               <td>
@@ -180,7 +321,9 @@
                     {#if account.paused && account.enabled}
                       <button
                         onclick={() =>
-                          save("gemini/" + account.id, "PATCH", { enabled: true })}
+                          save("gemini/" + account.id, "PATCH", {
+                            enabled: true,
+                          })}
                       >
                         {t("End pause")}
                       </button>
@@ -217,6 +360,19 @@
 </section>
 
 <style>
+  [aria-pressed="true"] {
+    color: var(--accent);
+    border-color: currentColor;
+  }
+  details {
+    margin: 16px 0;
+  }
+  summary {
+    cursor: pointer;
+  }
+  code {
+    overflow-wrap: anywhere;
+  }
   section {
     margin-bottom: 36px;
   }

@@ -38,10 +38,6 @@ func (g *gateway) prepareAccount(w http.ResponseWriter, r *http.Request, main ke
 	}
 	switch protocol {
 	case "gemini":
-		if !g.google.configured() {
-			fail(w, 503, "Google OAuth is not configured")
-			return nil
-		}
 		body, err := geminiChat(payload)
 		if err != nil {
 			fail(w, 400, "Invalid Gemini model")

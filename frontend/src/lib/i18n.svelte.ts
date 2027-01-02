@@ -283,7 +283,14 @@ const ru = {
     "Google запрашивает широкий доступ cloud-platform. Используйте аккаунт с минимальными правами на проект.",
   "I accept the risk of a Google account ban and agree to share access at my expense.":
     "Я понимаю риск блокировки аккаунта Google и согласен предоставить доступ за свой счёт.",
-  "Google OAuth is not configured": "Администратору нужно настроить Google OAuth на сервере",
+  "Google OAuth is not configured": "Общий клиент Google OAuth не настроен. Укажите свой клиент или обратитесь к администратору.",
+  "Check the Google OAuth client": "Проверьте данные клиента Google OAuth и адрес возврата",
+  "Register this redirect URI in Google Cloud": "Разрешите этот адрес возврата в Google Cloud",
+  "Configure shared Google OAuth client": "Настроить общий клиент Google OAuth",
+  "I accept the risk of a Google ban and authorize this OAuth client for all teams.":
+    "Принимаю риск блокировки Google и разрешаю всем командам вход через этот OAuth-клиент.",
+  "Save OAuth client": "Сохранить OAuth-клиент",
+  "Use my own OAuth client for this account": "Использовать свой OAuth-клиент для этого аккаунта",
   "Check the account label and Google Cloud project ID": "Проверьте название аккаунта и ID проекта Google Cloud",
   "Sign in with Google": "Войти через Google",
   "Continue to Google": "Продолжить в Google",
@@ -525,6 +532,10 @@ const ru = {
   "Team member": "Участник команды",
   "Provider name": "Название провайдера",
   "OpenAI-compatible": "OpenAI-совместимый",
+  "Antigravity CLI key": "Ключ Antigravity CLI",
+  "Google account": "Аккаунт Google",
+  "Paste the Gemini API key from Google AI Studio that you use with Antigravity CLI. Requests use the key’s quota.":
+    "Вставьте ключ Gemini из Google AI Studio, который используете в Antigravity CLI. Запросы расходуют квоту ключа.",
   "Gemini (API key)": "Gemini (ключ)",
   "I accept the risk of a provider ban and agree to pay for team requests using this key.":
     "Я понимаю риск блокировки провайдером и согласен оплачивать запросы команды по этому ключу.",

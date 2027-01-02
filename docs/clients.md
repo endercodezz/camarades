@@ -131,7 +131,8 @@ Anthropic, OpenCode и Muse получают запрос в родном фор
 | DELETE /admin/accounts/1/sessions | Завершить все сеансы аккаунта |
 | POST /auth/logout-others | Завершить остальные сеансы своего аккаунта. Нужен Bearer текущей сессии |
 | POST /admin/providers | `{"name":"OpenAI","protocol":"openai","base":"https://api.openai.com/v1","secret":"<provider key>","consent":true}` |
-| POST /admin/gemini/login, /me/gemini/login | `{"name":"Work","project":"my-project","consent":true}` возвращает ссылку для входа в том же браузере |
+| POST /admin/gemini/client | Сохранить общий OAuth-клиент: `{"client":{"clientID":"…","clientSecret":"…","redirectURI":"https://ваш-домен/auth/gemini/callback"},"consent":true}` |
+| POST /admin/gemini/login, /me/gemini/login | `{"name":"Work","project":"my-project","consent":true}` возвращает ссылку для входа в том же браузере. Необязательное поле `client` задаёт свой OAuth-клиент для этого аккаунта |
 | POST /admin/gemini/{id}/approve, /admin/gemini/{id}/reject | Одобрить или отклонить предложение |
 | PATCH или DELETE /admin/gemini/{id}, DELETE /me/gemini/{id} | Включить или отключить через `{"enabled":false}`, удалить аккаунт или отозвать своё предложение |
 | PATCH /admin/providers/1 | `{"secret":"<new key>","consent":true}` заменяет ключ, снимает паузу и отметку об отказе. `{"enabled":true}` тоже снимает паузу |

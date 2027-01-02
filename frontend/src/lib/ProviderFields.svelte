@@ -1,9 +1,15 @@
+<script module lang="ts">
+  export const geminiBase =
+    "https://generativelanguage.googleapis.com/v1beta/openai";
+</script>
+
 <script lang="ts">
   import ModelDiscovery from "./ModelDiscovery.svelte";
   import { t } from "./i18n.svelte";
   // Provider endpoint fields shared by the administrator and member offer forms.
   let {
     token,
+    google = false,
     pick,
     resetModels,
     name = $bindable(""),
@@ -13,6 +19,7 @@
     secret = $bindable(""),
   }: {
     token: string;
+    google?: boolean;
     pick?: (id: string) => void;
     resetModels?: () => void;
     name: string;
@@ -27,7 +34,7 @@
     { name: "Muse", base: "https://api.meta.ai/v1" },
     {
       name: "Gemini",
-      base: "https://generativelanguage.googleapis.com/v1beta/openai",
+      base: geminiBase,
     },
     // One OpenCode Console key serves every API below the plan's base URL.
     { name: "OpenCode Go", base: "https://opencode.ai/inference/go" },
@@ -55,20 +62,22 @@
   }
 </script>
 
-<label>
-  {t("Protocol")}<select
-    value={preset ? preset.name : protocol}
-    onchange={(event) => choose(event.currentTarget.value)}
-  >
-    <option value="openai">{t("OpenAI-compatible")}</option>
-    {#each presets as p}
-      <option value={p.name}>
-        {p.name === "Gemini" ? t("Gemini (API key)") : p.name}
-      </option>
-    {/each}
-    <option value="anthropic">Anthropic</option>
-  </select>
-</label>
+{#if !google}
+  <label>
+    {t("Protocol")}<select
+      value={preset ? preset.name : protocol}
+      onchange={(event) => choose(event.currentTarget.value)}
+    >
+      <option value="openai">{t("OpenAI-compatible")}</option>
+      {#each presets as p}
+        <option value={p.name}>
+          {p.name === "Gemini" ? t("Gemini (API key)") : p.name}
+        </option>
+      {/each}
+      <option value="anthropic">Anthropic</option>
+    </select>
+  </label>
+{/if}
 <label>
   {t("Provider name")}<input
     required
@@ -77,30 +86,32 @@
     placeholder="OpenAI"
   />
 </label>
-<label class="wide">
-  {t("Base URL including version")}<input
-    required
-    type="url"
-    maxlength="512"
-    bind:value={base}
-    readonly={!!preset}
-    oninput={() => {
-      choice = "";
-      consent = false;
-    }}
-    placeholder={protocol === "openai"
-      ? "https://host/v1"
-      : "https://api.anthropic.com/v1"}
-    pattern="[hH][tT][tT][pP][sS]://.+"
-  />
-  <span class="hint">
-    {#if protocol === "openai" && !preset}https://host/v1 ·
-    {/if}
-    {t("Use an authorized API key and its HTTPS endpoint.")}
-  </span>
-</label>
+{#if !google}
+  <label class="wide">
+    {t("Base URL including version")}<input
+      required
+      type="url"
+      maxlength="512"
+      bind:value={base}
+      readonly={!!preset}
+      oninput={() => {
+        choice = "";
+        consent = false;
+      }}
+      placeholder={protocol === "openai"
+        ? "https://host/v1"
+        : "https://api.anthropic.com/v1"}
+      pattern="[hH][tT][tT][pP][sS]://.+"
+    />
+    <span class="hint">
+      {#if protocol === "openai" && !preset}https://host/v1 ·
+      {/if}
+      {t("Use an authorized API key and its HTTPS endpoint.")}
+    </span>
+  </label>
+{/if}
 <label>
-  {t("Provider API key")}<input
+  {google ? "GEMINI_API_KEY" : t("Provider API key")}<input
     required
     type="password"
     autocomplete="off"

@@ -86,7 +86,7 @@ func testProviders(t *testing.T, db *postgres.DB, admin string) {
 		}
 		return upstream(r)
 	})}
-	o := Options{Master: "master", Google: GoogleOAuth{"test-client", "test-secret", "https://gateway.test/auth/gemini/callback"}}
+	o := Options{Master: "master"}
 	f.handler = newHandler(db, o, true, client)
 	f.team = f.create("teams", `{"name":"provider-team","daily":200}`)
 	f.owner = f.create("accounts", fmt.Sprintf(`{"name":"provider-member","team":%d}`, f.team))

@@ -6,7 +6,12 @@
   import Quotas from "./Quotas.svelte";
   import Logs from "./Logs.svelte";
   import Icon from "./Icon.svelte";
-  import { formatDateTime } from "./format";
+  import {
+    connectionStatus,
+    messages,
+    modelStatus,
+    usable,
+  } from "./diagnostics";
   let {
     data,
     navigate,
@@ -61,26 +66,39 @@
       data.chatgpt.filter((c) => c.status === "pending").length,
   );
   // What needs the administrator's attention now, most serious first.
+  const modelStates = $derived(data.models.map((m) => modelStatus(data, m)));
   const problems = $derived.by(() => {
     const list: { name: string; text: string; page: number }[] = [];
     const add = (name: string, text: string, page = PROVIDERS) =>
       list.push({ name, text, page });
-    const accounts = [...data.providers, ...data.chatgpt, ...data.gemini].filter(
-      (p) => p.enabled && p.status === "approved",
-    );
-    for (const p of accounts)
-      if ("fault" in p && p.fault)
-        add(p.name, t("the provider refused the key") + " · HTTP " + p.fault);
-    for (const m of data.models)
-      if (m.enabled && !m.available)
-        add(m.name, t("the model has no working provider"));
+    const accounts = [
+      ...data.providers,
+      ...data.chatgpt,
+      ...data.gemini,
+    ].filter((p) => p.enabled && p.status === "approved");
+    for (const p of accounts) {
+      const { reason } = connectionStatus(p);
+      if (p.moved) add(p.name, t("the owner moved to another team"));
+      else if (reason !== "ok" && reason !== "unknown")
+        add(p.name, t(messages[reason][0]));
+    }
+    for (const [i, m] of data.models.entries()) {
+      if (!m.enabled) continue;
+      const state = modelStates[i];
+      if (!usable(state))
+        add(
+          m.name,
+          t(messages[state.reason][0]),
+          ["teamQuota", "modelQuota", "keyQuota", "noKey"].includes(
+            state.reason,
+          )
+            ? TEAM
+            : PROVIDERS,
+        );
+    }
     for (const k of data.keys)
       if (k.enabled && k.models?.length === 0)
         add(k.name, t("the key has no models"), TEAM);
-    for (const p of accounts)
-      if (p.moved) add(p.name, t("the owner moved to another team"));
-      else if (p.paused && !("fault" in p && p.fault))
-        add(p.name, t("paused until") + " " + formatDateTime(p.paused));
     return list;
   });
   const counters = $derived([
@@ -91,7 +109,7 @@
     },
     {
       label: t("Available models"),
-      value: data.models.filter((m) => m.available).length,
+      value: modelStates.filter(usable).length,
       page: PROVIDERS,
     },
     {

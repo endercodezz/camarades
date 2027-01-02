@@ -217,7 +217,8 @@ func dbError(w http.ResponseWriter, err error) {
 }
 
 // resume ends the pause of an account when an administrator switches it on.
-const resume = "blocked_until=CASE WHEN $1 THEN NULL ELSE blocked_until END"
+const resume = `blocked_until=CASE WHEN $1 THEN NULL ELSE blocked_until END,
+ diagnostic=CASE WHEN $1 AND blocked_until>now() AND diagnostic->>'kind'='limit' THEN NULL ELSE diagnostic END`
 
 func (g *gateway) update(w http.ResponseWriter, r *http.Request) {
 	v, ok := decode(w, r)
@@ -305,7 +306,7 @@ func (g *gateway) replaceKey(w http.ResponseWriter, r *http.Request, id int, v i
 		return
 	}
 	sealed := g.vault.Seal(nil, nil, []byte(v.Secret), providerContext(protocol, base))
-	g.change(w, r, `UPDATE providers SET secret=$1,consented=now(),blocked_until=NULL,fault=NULL,faulted=NULL
+	g.change(w, r, `UPDATE providers SET secret=$1,consented=now(),blocked_until=NULL,fault=NULL,faulted=NULL,diagnostic=NULL
  WHERE id=$2 AND ($3::int=0 OR owner=$3)`, sealed, id, owner)
 }
 

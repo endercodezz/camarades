@@ -202,6 +202,10 @@ func (f *providerFixture) testGemini(upstream *providerTransport) {
 	if len(attempts) != beforeRevoke+1 || refreshes != 2 {
 		f.Fatal("revoked account retried or refresh skipped")
 	}
+	var kind string
+	if err := f.db.QueryRow(f.Context(), "SELECT diagnostic->>'kind' FROM gemini_accounts WHERE id=$1", shared).Scan(&kind); err != nil || kind != "auth" {
+		f.Fatal("missing OAuth refusal", kind, err)
+	}
 	f.request("DELETE", "/me/gemini/"+strconv.Itoa(first), f.member, "", 404)
 	f.request("DELETE", "/me/gemini/"+strconv.Itoa(shared), f.member, "", 204)
 	f.request("DELETE", adminPath, f.admin, "", 204)

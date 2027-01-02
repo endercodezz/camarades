@@ -99,7 +99,7 @@ func (g *gateway) askGemini(ctx context.Context, a geminiAccount, team int, body
 // relayGemini walks the accounts in order. It moves on only before any output
 // and only when an account is out of quota, refused or signed out. All attempts
 // share the single reservation made by account. answer sends the reply.
-func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team int, body []byte, answer func(*http.Response) int) int {
+func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team int, body []byte, answer func(*http.Response) int) (status int) {
 	last := 0
 	for {
 		var a geminiAccount
@@ -118,14 +118,16 @@ func (g *gateway) relayGemini(w http.ResponseWriter, ctx context.Context, team i
 			if errors.Is(err, googleDenied) {
 				// A revoked account must not take the other ones down with it.
 				note(w, "Gemini %s: sign-in failed, skipped", a.name)
-				g.pause(a.account(), time.Now().Add(refusedPause))
+				g.observe(a.account(), connectionEvent{Kind: "auth"}, time.Now().Add(refusedPause))
 				continue
 			}
+			g.observe(a.account(), transportEvent(exchangeStatus(ctx, err)), time.Time{})
 			return failExchange(w, ctx, err)
 		}
 		if g.setAside(w, a.account(), resp, func() time.Time { return geminiPause(resp.Header.Get("Retry-After"), time.Now()) }) {
 			continue
 		}
+		defer g.finished(a.account(), resp, &status)
 		defer resp.Body.Close()
 		note(w, "via Gemini %s", a.name)
 		return answer(resp)

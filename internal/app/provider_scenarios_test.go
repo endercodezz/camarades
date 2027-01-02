@@ -3,6 +3,7 @@ package app
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,6 +36,35 @@ func (f *providerFixture) failureContracts(s *providerScript, client *http.Clien
 	const path = "/chat/completions"
 	const body = `{"model":"wire-open","messages":[]}`
 	main := providerStep{base: openAIBase, secret: "open-secret", path: path, want: `{"model":"wire-gpt","messages":[]}`}
+	check := func(kind string, code int) {
+		f.Helper()
+		raw := f.request("GET", "/admin/state", f.admin, "", 200).Body.Bytes()
+		var state struct {
+			Providers []struct {
+				Name       string
+				Diagnostic connectionEvent
+				Fault      *int
+			}
+		}
+		if json.Unmarshal(raw, &state) != nil || strings.Contains(string(raw), "should-not-leak") || strings.Contains(string(raw), "open-secret") {
+			f.Fatal("invalid or unsafe diagnostics")
+		}
+		for _, p := range state.Providers {
+			if p.Name != "wire-open" {
+				continue
+			}
+			e := p.Diagnostic
+			if e.Kind != kind || e.HTTP != code || e.At.IsZero() || (p.Fault != nil) != (kind == "auth") {
+				f.Fatalf("expected %s/%d, got %s/%d", kind, code, e.Kind, e.HTTP)
+			}
+			if code == 429 && (e.RetryAt == nil || e.RetryAt.Sub(e.At) != 73*time.Second) {
+				f.Fatal("lost provider retry time")
+			}
+			return
+		}
+		f.Fatal("missing connection")
+	}
+	check("ok", 200)
 	for _, code := range []int{400, 401, 403, 404, 429, 500, 503, 529} {
 		step := main
 		step.status = code
@@ -47,6 +77,14 @@ func (f *providerFixture) failureContracts(s *providerScript, client *http.Clien
 		if w.Header().Get("Retry-After") != step.retry || strings.Contains(w.Body.String(), "should-not-leak") {
 			f.Fatalf("OpenAI %s %d: Retry-After or error redaction", path, code)
 		}
+		switch code {
+		case 401, 403:
+			check("auth", code)
+		case 429:
+			check("limit", code)
+		case 500, 503, 529:
+			check("service", code)
+		}
 	}
 	// Broken JSON in a translated response must fail before a success is sent.
 	s.expect(providerStep{base: openAIBase, secret: "open-secret", path: path, want: `{"model":"wire-gpt","messages":[{"role":"user","content":"ping"}],"max_completion_tokens":8,"stream":false}`, reply: "{"})
@@ -58,6 +96,15 @@ func (f *providerFixture) failureContracts(s *providerScript, client *http.Clien
 	client.Timeout = time.Second
 	f.request("POST", "/v1"+path, f.key, body, 504)
 	client.Timeout = timeout
+	check("timeout", 0)
+	recovered := main
+	recovered.reply = fixtureChat
+	s.expect(recovered)
+	f.request("POST", "/v1"+path, f.key, body, 200)
+	check("ok", 200)
+	if strings.Contains(f.request("GET", "/me", f.member, "", 200).Body.String(), `"diagnostic"`) {
+		f.Fatal("admin diagnostics exposed to member")
+	}
 
 	// Exercise both credentials on the same endpoint. An extra attempt or one
 	// out of order fails the script, even if the client receives a valid answer.

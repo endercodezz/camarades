@@ -13,8 +13,6 @@ type keyRoute struct {
 	sealed         []byte
 	live, paused   bool
 	wait           int64
-	// faulty is set while the panel shows a refused credential for this key.
-	faulty bool
 	// balance spreads personal keys over the provider keys of the model.
 	balance bool
 	// tokenLimit is set when the key, its team or the model limits tokens.
@@ -35,7 +33,7 @@ func (k *keyRoute) account() upstream {
 // it may serve. Backups are listed only when live.
 func (g *gateway) modelRoutes(ctx context.Context, key int, model string) (team int, routes []keyRoute, err error) {
 	rows, err := g.db.Query(ctx, `SELECT m.team_id,m.balance,coalesce(k.token_daily,t.token_daily,m.token_daily) IS NOT NULL,p.id,p.name,p.protocol,p.base,p.secret,coalesce(r.upstream,''),
- l.model IS NOT NULL,p.fault IS NOT NULL,coalesce(p.blocked_until>now(),false),coalesce(ceil(extract(epoch FROM p.blocked_until-now()))::bigint,0)
+ l.model IS NOT NULL,coalesce(p.blocked_until>now(),false),coalesce(ceil(extract(epoch FROM p.blocked_until-now()))::bigint,0)
  FROM api_keys k JOIN team t ON t.id=k.team_id JOIN models m ON m.team_id=k.team_id JOIN model_routes r ON r.model=m.id JOIN providers p ON p.id=r.provider
  LEFT JOIN live_routes l ON l.model=r.model AND l.provider=r.provider
  WHERE k.id=$2 AND m.name=$1 AND m.enabled AND key_allows(k,m.id)
@@ -47,7 +45,7 @@ func (g *gateway) modelRoutes(ctx context.Context, key int, model string) (team 
 	defer rows.Close()
 	for rows.Next() {
 		var k keyRoute
-		if err := rows.Scan(&team, &k.balance, &k.tokenLimit, &k.id, &k.name, &k.protocol, &k.base, &k.sealed, &k.upstream, &k.live, &k.faulty, &k.paused, &k.wait); err != nil {
+		if err := rows.Scan(&team, &k.balance, &k.tokenLimit, &k.id, &k.name, &k.protocol, &k.base, &k.sealed, &k.upstream, &k.live, &k.paused, &k.wait); err != nil {
 			return 0, nil, err
 		}
 		routes = append(routes, k)

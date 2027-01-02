@@ -1,19 +1,31 @@
 export type Item = { id: number; name: string; enabled: boolean };
 export type OfferStatus = "pending" | "approved" | "rejected";
-export type Provider = Item & {
-  protocol: string;
-  base: string;
-  status: OfferStatus;
-  owner: string | null;
-  consented: string | null;
-  // A key waits until then after reaching a limit or an error.
-  paused: string | null;
-  // HTTP status of the last refusal of the key itself (401, 402 or 403).
-  fault: number | null;
-  faulted: string | null;
-  // The owner left the team this resource was offered to.
-  moved: boolean;
+export type Connection = {
+  live: boolean;
+  diagnostic: {
+    kind:
+      "ok" | "auth" | "billing" | "limit" | "network" | "timeout" | "service";
+    at: string;
+    http?: number;
+    retryAt?: string;
+  } | null;
 };
+export type Provider = Item &
+  Connection & {
+    ownerTeam: number | null;
+    protocol: string;
+    base: string;
+    status: OfferStatus;
+    owner: string | null;
+    consented: string | null;
+    // A key waits until then after reaching a limit or an error.
+    paused: string | null;
+    // HTTP status of the last refusal of the key itself (401, 402 or 403).
+    fault: number | null;
+    faulted: string | null;
+    // The owner left the team this resource was offered to.
+    moved: boolean;
+  };
 // A model a provider offers. chat is false for embeddings, images and speech.
 export type Listed = { id: string; chat: boolean };
 export type Model = Item &
@@ -100,16 +112,17 @@ export type Release = {
 };
 export type Snapshot = {
   release: Release;
-  gemini: (Item & {
-    project: string;
-    paused: string | null;
-    moved: boolean;
-    status: OfferStatus;
-    owner: string | null;
-    team: number | null;
-    consented: string;
-  })[];
-  chatgpt: {
+  gemini: (Item &
+    Connection & {
+      project: string;
+      paused: string | null;
+      moved: boolean;
+      status: OfferStatus;
+      owner: string | null;
+      team: number | null;
+      consented: string;
+    })[];
+  chatgpt: (Connection & {
     id: number;
     name: string;
     checked: string;
@@ -124,7 +137,7 @@ export type Snapshot = {
       primary: LimitWindow | null;
       secondary: LimitWindow | null;
     } | null;
-  }[];
+  })[];
   teams: (Group & { id: number; defaultKeyDaily: number | null })[];
   accounts: (Item & {
     team: number;

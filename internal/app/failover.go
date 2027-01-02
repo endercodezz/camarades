@@ -3,10 +3,8 @@ package app
 import (
 	"bytes"
 	"camarades/internal/anthropic"
-	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -88,7 +86,7 @@ func unsent(err error) bool {
 // moves on when a key is out of quota or refused (429, 401, 402, 403) and when
 // the provider certainly did not run the request: no connection, 503 or 529.
 // Any other failure is final, because repeating it could run the request twice.
-func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []keyRoute, next attempt, prepare func(keyRoute) (attempt, error), model string, backups bool) int {
+func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []keyRoute, next attempt, prepare func(keyRoute) (attempt, error), model string, backups bool) (status int) {
 	for i, k := range routes {
 		last := i == len(routes)-1
 		if i > 0 {
@@ -132,12 +130,12 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 		if err != nil {
 			if !last && unsent(err) && r.Context().Err() == nil {
 				note(w, "Provider key %s: no connection, switched", k.name)
-				g.pause(k.account(), time.Now().Add(time.Minute))
+				g.observe(k.account(), transportEvent(exchangeStatus(r.Context(), err)), time.Now().Add(time.Minute))
 				continue
 			}
+			g.observe(k.account(), transportEvent(exchangeStatus(r.Context(), err)), time.Time{})
 			return failExchange(w, r.Context(), err)
 		}
-		g.trackFault(k, resp.StatusCode)
 		if !last {
 			limit := func() time.Time { return pauseUntil(resp.Header.Get("Retry-After"), time.Now()) }
 			if g.setAside(w, k.account(), resp, limit) {
@@ -146,17 +144,18 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 			if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == 529 {
 				resp.Body.Close()
 				note(w, "Provider key %s: HTTP %d, skipped", k.name, resp.StatusCode)
-				g.pause(k.account(), time.Now().Add(time.Minute))
+				g.observe(k.account(), httpEvent(resp.StatusCode, resp.Header.Get("Retry-After")), time.Now().Add(time.Minute))
 				continue
 			}
-		} else if backups {
-			// The last key passes its own error on, and rests like the others.
-			switch resp.StatusCode {
-			case 429:
-				g.pause(k.account(), pauseUntil(resp.Header.Get("Retry-After"), time.Now()))
-			case 401, 402, 403:
-				g.pause(k.account(), time.Now().Add(refusedPause))
+		}
+		if last && backups && (resp.StatusCode == 429 || resp.StatusCode == 401 || resp.StatusCode == 402 || resp.StatusCode == 403) {
+			until := time.Now().Add(refusedPause)
+			if resp.StatusCode == 429 {
+				until = pauseUntil(resp.Header.Get("Retry-After"), time.Now())
 			}
+			g.observe(k.account(), httpEvent(resp.StatusCode, resp.Header.Get("Retry-After")), until)
+		} else {
+			defer g.finished(k.account(), resp, &status)
 		}
 		defer resp.Body.Close()
 		if i > 0 {
@@ -174,22 +173,4 @@ func (g *gateway) relayKeys(w http.ResponseWriter, r *http.Request, routes []key
 	// Unreachable: the last route always answers.
 	fail(w, 502, "Provider unavailable")
 	return 502
-}
-
-// trackFault remembers a refused credential for the panel and forgets it after
-// the first accepted request. Healthy keys cost no extra write.
-func (g *gateway) trackFault(k keyRoute, status int) {
-	refused := status == 401 || status == 402 || status == 403
-	if !refused && (!k.faulty || status >= 300) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	query := "UPDATE providers SET fault=NULL,faulted=NULL WHERE id=$1 AND secret=$2 AND $3::int>0"
-	if refused {
-		query = "UPDATE providers SET fault=$3,faulted=now() WHERE id=$1 AND secret=$2"
-	}
-	if _, err := g.db.Exec(ctx, query, k.id, k.sealed, status); err != nil {
-		log.Print("could not update provider state ", k.id)
-	}
 }

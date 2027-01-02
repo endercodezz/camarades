@@ -81,7 +81,7 @@ func testTeamLimits(t *testing.T, db *postgres.DB, call func(string, string, str
 	}
 
 	g := gateway{db: db}
-	event, err := g.reserve(t.Context(), key.ID, "limits-model", "/chat/completions")
+	charged, err := g.reserve(t.Context(), key.ID, "limits-model", "/chat/completions")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func testTeamLimits(t *testing.T, db *postgres.DB, call func(string, string, str
 		err := db.QueryRow(t.Context(), `SELECT t.used=$5 AND m.used=$6 AND k.used=$7 AND t.daily IS NULL
  AND t.default_key_daily IS NULL AND m.daily=3 AND k.daily=3 AND EXISTS(SELECT FROM requests WHERE id=$4)
  FROM team t JOIN models m ON m.team_id=t.id JOIN api_keys k ON k.team_id=t.id
- WHERE t.id=$1 AND m.id=$2 AND k.id=$3`, team, model, key.ID, event, teamUsed, modelUsed, keyUsed).Scan(&ok)
+ WHERE t.id=$1 AND m.id=$2 AND k.id=$3`, team, model, key.ID, charged.event, teamUsed, modelUsed, keyUsed).Scan(&ok)
 		if err != nil || !ok {
 			t.Fatal("unexpected usage, settings or history", err)
 		}

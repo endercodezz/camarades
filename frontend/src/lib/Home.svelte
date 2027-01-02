@@ -178,7 +178,7 @@ client = OpenAI(
         <summary>{t("Why was my request declined?")}</summary>
         <p>
           {t(
-            "A request passes only while the team, the model and the key all have requests left. Limits reset at 00:00 UTC.",
+            "A request passes only while the team, the model and the key all have quota left. Limits reset at 00:00 UTC.",
           )}
           {t(
             "These limits apply inside Camarades. Providers may have separate limits.",

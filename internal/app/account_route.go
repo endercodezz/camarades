@@ -31,6 +31,11 @@ func (g *gateway) prepareAccount(w http.ResponseWriter, r *http.Request, main ke
 		}
 	}
 	fitEffort(protocol, base, payload)
+	strip := false
+	if main.tokenLimit && path == "/chat/completions" && protocol != "codex" {
+		// ChatGPT always reports usage and its stream is translated.
+		strip = requestUsage(payload)
+	}
 	switch protocol {
 	case "gemini":
 		if !g.google.configured() {
@@ -44,6 +49,7 @@ func (g *gateway) prepareAccount(w http.ResponseWriter, r *http.Request, main ke
 		}
 		return func() int {
 			return g.relayGemini(w, r.Context(), team, body, func(resp *http.Response) int {
+				meter(w, resp, strip)
 				if messages {
 					return g.answerMessages(w, r.Context(), resp, model)
 				}
@@ -70,7 +76,7 @@ func (g *gateway) prepareAccount(w http.ResponseWriter, r *http.Request, main ke
 			fail(w, 400, "Invalid request")
 			return nil
 		}
-		route := openCodeRoute{provider: provider, base: base, path: path, team: team, key: id}
+		route := openCodeRoute{provider: provider, base: base, path: path, team: team, key: id, strip: strip}
 		return func() int { return g.relayOpenCode(w, r, route, body) }
 	}
 

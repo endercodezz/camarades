@@ -27,6 +27,34 @@ const known: Record<string, { title: Text; hint: Text }> = {
       "Поднимите лимит модели в «Команда → Лимиты» или дождитесь 00:00 UTC.",
     ],
   },
+  "Key daily token limit reached": {
+    title: ["Key token limit reached", "Исчерпан лимит токенов ключа"],
+    hint: [
+      "Raise the key token limit in Team → Limits or wait for 00:00 UTC.",
+      "Поднимите лимит токенов ключа в «Команда → Лимиты» или дождитесь 00:00 UTC.",
+    ],
+  },
+  "Team daily token limit reached": {
+    title: ["Team token limit reached", "Исчерпан лимит токенов команды"],
+    hint: [
+      "Raise the team token limit in Team → Limits or wait for 00:00 UTC.",
+      "Поднимите лимит токенов команды в «Команда → Лимиты» или дождитесь 00:00 UTC.",
+    ],
+  },
+  "Model daily token limit reached": {
+    title: ["Model token limit reached", "Исчерпан лимит токенов модели"],
+    hint: [
+      "Raise the model token limit in Team → Limits or wait for 00:00 UTC.",
+      "Поднимите лимит токенов модели в «Команда → Лимиты» или дождитесь 00:00 UTC.",
+    ],
+  },
+  "Token usage not reported": {
+    title: ["Tokens not counted", "Токены не посчитаны"],
+    hint: [
+      "The provider did not report usage, so this request did not reduce the token limit.",
+      "Провайдер не сообщил расход, поэтому запрос не уменьшил лимит токенов.",
+    ],
+  },
   "Model unavailable for this endpoint": {
     title: ["Model unavailable here", "Модель недоступна по этому адресу"],
     hint: [

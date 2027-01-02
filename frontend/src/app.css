@@ -675,6 +675,11 @@ details {
 .quota small {
   text-align: right;
 }
+.quota small.tokens {
+  grid-column: 2 / -1;
+  grid-row: auto;
+  text-align: left;
+}
 .day {
   padding-block: 12px;
   border-bottom: var(--border);
@@ -1138,6 +1143,9 @@ dialog .actions {
   .quota small {
     grid-column: 2;
     grid-row: 2;
+  }
+  .quota small.tokens {
+    grid-column: 1 / -1;
   }
   .quota .icon {
     display: none;

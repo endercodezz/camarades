@@ -109,6 +109,7 @@ func (g *gateway) forward(w http.ResponseWriter, r *http.Request) {
 	// after all three quotas and the request log entry have committed.
 	var run func() int
 	main := plan.routes[0]
+	lw.tokenLimit = main.tokenLimit
 	if keyProtocol(main.protocol) {
 		run = g.prepareKeys(w, r, plan, model, path, payload)
 	} else {
